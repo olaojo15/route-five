@@ -1,4 +1,4 @@
-const CACHE='route-five-v2';const files=['./','./index.html','./style.css','./app.js','./engine.js','./data.json','./vendor/leaflet.js','./vendor/leaflet.css','./icon.png','./manifest.webmanifest'];
+const CACHE='route-five-v3';const files=['./','./index.html','./style.css','./app.js?v=dbd8529','./engine.js','./data.json','./vendor/leaflet.js','./vendor/leaflet.css','./icon.png','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(files)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('route-five-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){const clone=r.clone();caches.open(CACHE).then(c=>c.put(e.request,clone))}return r}).catch(async()=>{const hit=await caches.match(e.request);return hit||(e.request.mode==='navigate'?await caches.match('./index.html'):new Response('Offline',{status:503}))}))});
