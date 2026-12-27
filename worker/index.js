@@ -32,7 +32,7 @@ export default {async fetch(request,env,ctx){
  try{
   const hit=cache&&await cache.match(cacheKey);if(hit)return response(await hit.json(),200,allowed);
   const upstream=new URL('https://data.bus-data.dft.gov.uk/api/v1/datafeed/');upstream.searchParams.set('api_key',env.BODS_API_KEY.trim());upstream.searchParams.set('operatorRef','AKSS');
-  stage='request';const r=await fetch(upstream,{headers:{Accept:'application/xml'},signal:AbortSignal.timeout(10000),redirect:'error'});
+  stage='request';const r=await fetch(upstream,{headers:{Accept:'*/*'},signal:AbortSignal.timeout(10000),redirect:'error'});
   if(!r.ok)return response({error:'BODS HTTP '+r.status},502,allowed);stage='download';const xml=await r.text();if(xml.length>12000000)throw Error('Upstream response too large');
   stage='parse';const body={source:'BODS SIRI-VM',receivedAt:new Date().toISOString(),vehicles:parseVehicles(xml)};
   if(cache&&ctx)ctx.waitUntil(cache.put(cacheKey,new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=25'}})));
