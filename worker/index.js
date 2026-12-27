@@ -28,13 +28,14 @@ export default {async fetch(request,env,ctx){
  if(request.method!=='GET'||url.pathname!=='/vehicles'||url.search)return response({error:'Not found'},404,allowed);
  if(!env.BODS_API_KEY)return response({error:'Live connection not configured'},503,allowed);
  const cache=typeof caches!=='undefined'?caches.default:null,cacheKey=new Request(url.origin+'/vehicles-cache-v1');
+ let stage="cache";
  try{
   const hit=cache&&await cache.match(cacheKey);if(hit)return response(await hit.json(),200,allowed);
-  const upstream=new URL('https://data.bus-data.dft.gov.uk/api/v1/datafeed/');upstream.searchParams.set('api_key',env.BODS_API_KEY);upstream.searchParams.set('operatorRef','AKSS');
-  const r=await fetch(upstream,{headers:{Accept:'application/xml'},signal:AbortSignal.timeout(10000),redirect:'error'});
-  if(!r.ok)throw Error('Upstream unavailable');const xml=await r.text();if(xml.length>12000000)throw Error('Upstream response too large');
-  const body={source:'BODS SIRI-VM',receivedAt:new Date().toISOString(),vehicles:parseVehicles(xml)};
+  const upstream=new URL('https://data.bus-data.dft.gov.uk/api/v1/datafeed/');upstream.searchParams.set('api_key',env.BODS_API_KEY.trim());upstream.searchParams.set('operatorRef','AKSS');
+  stage='request';const r=await fetch(upstream,{headers:{Accept:'application/xml'},signal:AbortSignal.timeout(10000),redirect:'error'});
+  if(!r.ok)return response({error:'BODS HTTP '+r.status},502,allowed);stage='download';const xml=await r.text();if(xml.length>12000000)throw Error('Upstream response too large');
+  stage='parse';const body={source:'BODS SIRI-VM',receivedAt:new Date().toISOString(),vehicles:parseVehicles(xml)};
   if(cache&&ctx)ctx.waitUntil(cache.put(cacheKey,new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=25'}})));
   return response(body,200,allowed);
- }catch{return response({error:'Live data temporarily unavailable'},502,allowed)}
+ }catch{return response({error:'Live data temporarily unavailable',stage},502,allowed)}
 }};
