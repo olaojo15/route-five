@@ -1,0 +1,5 @@
+name = "route-five-live"
+main = "index.js"
+compatibility_date = "2026-12-27"
+[vars]
+ALLOWED_ORIGIN = "https://olaojo15.github.io"
