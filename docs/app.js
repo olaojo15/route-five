@@ -3,7 +3,8 @@ const $=id=>document.getElementById(id), show=(id,b)=>$(id).hidden=!b, text=(id,
 const btn=(id,b)=>{$(id).classList.toggle('active',b);$(id).setAttribute('aria-pressed',String(b))};
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
 function read(){try{return JSON.parse(localStorage.getItem('route-five-settings-v1'))||{}}catch{return {}}}
-let settings=read(),data,vehicles=[],liveState='not connected',destIdx=0,reverse=false,planning=false,full=false,epoch=0,streetMap=null,streetLayer=null,journeyLayer=null,streetMarkers=new Map(),mapFailed=false;
+const defaultFeed='https://route-five.olaojo15.workers.dev';
+let settings={backend:defaultFeed,...read()},data,vehicles=[],liveState='not connected',destIdx=0,reverse=false,planning=false,full=false,epoch=0,streetMap=null,streetLayer=null,journeyLayer=null,streetMarkers=new Map(),mapFailed=false;
 const save=()=>{try{localStorage.setItem('route-five-settings-v1',JSON.stringify(settings))}catch{}};
 let date=londonParts().date,time=hhmm(londonParts().seconds);
 function theme(){if(settings.theme==='light'||settings.theme==='dark')document.documentElement.dataset.theme=settings.theme;else delete document.documentElement.dataset.theme}
@@ -109,8 +110,8 @@ $('allBtn').onclick=()=>{full=!full;update()};$('refreshBtn').onclick=()=>{loadL
 $('settingsBtn').onclick=()=>{$('themeSelect').value=settings.theme||'system';$('backendInput').value=settings.backend||'';$('settings').showModal()};
 $('themeSelect').onchange=e=>{settings.theme=e.target.value;save();theme()};$('editJourneys').onclick=()=>{$('settings').close();fillSetup()};
 $('backendSave').onclick=()=>{try{const u=new URL($('backendInput').value);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error();settings.backend=u.origin+u.pathname.replace(/\/$/,'');save();$('settings').close();loadLive()}catch{alert('Enter a secure HTTPS backend URL without any key or parameters.')}};
-$('backendClear').onclick=()=>{delete settings.backend;save();$('backendInput').value='';vehicles=[];liveState='Not connected';update()};
-async function loadLive(){if(!settings.backend){vehicles=[];liveState='Not connected';update();return}if(document.hidden)return;const request=++epoch;try{
+$('backendClear').onclick=()=>{++epoch;settings.backend='';save();$('backendInput').value='';vehicles=[];liveState='Not connected';update()};
+async function loadLive(){if(!settings.backend){vehicles=[];liveState='Not connected';update();return}if(document.hidden||!data)return;const request=++epoch;try{
  const r=await fetch(settings.backend+'/vehicles',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const j=await r.json();if(request!==epoch)return;if(!Array.isArray(j.vehicles))throw Error();vehicles=j.vehicles.filter(v=>v&&typeof v==='object');liveState='No current reports';}catch{if(request!==epoch)return;vehicles=[];liveState='Live feed unavailable'}update()}
 async function start(){try{const r=await fetch('data.json',{cache:'no-cache'});if(!r.ok)throw Error();data=await r.json();text('feedInfo','Timetable version '+data.feedVersion.slice(0,8)+' · valid to '+data.validUntil.replace(/(\d{4})(\d{2})(\d{2})/,'$3/$2/$1'));const groups=stopGroups(data);
  if(!settings.home||!groups[settings.home]||!settings.destinations?.length||settings.destinations.some(d=>!groups[d]))fillSetup();else{destIdx=Math.min(settings.lastDest||0,settings.destinations.length-1);show('app',true);update()}
