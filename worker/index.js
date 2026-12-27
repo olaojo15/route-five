@@ -13,7 +13,7 @@ export function parseVehicles(xml,now=Date.now(),pilot=false){
  for(const d of deliveries)for(const a of arr(d.VehicleActivity)){
   const j=a.MonitoredVehicleJourney||{},loc=j.VehicleLocation||{},lat=Number(loc.Latitude),lon=Number(loc.Longitude);
   const line=str(j.PublishedLineName)||str(j.LineRef).split(':').pop(),operator=str(j.OperatorRef);
-  if((pilot?(!line||line==='5'||!str(j.VehicleRef)):line!=='5')||(operator&&operator!=='AKSS')||!Number.isFinite(lat)||!Number.isFinite(lon)||(pilot?(lat<50.95||lat>51.5||lon<0.1||lon>1.45):(lat<51.02||lat>51.35||lon<.43||lon>.68)))continue;
+  if((pilot?(line!=='7'||!str(j.VehicleRef)):line!=='5')||(operator&&operator!=='AKSS')||!Number.isFinite(lat)||!Number.isFinite(lon)||(pilot?(lat<50.95||lat>51.5||lon<0.1||lon>1.45):(lat<51.02||lat>51.35||lon<.43||lon>.68)))continue;
   const recordedAt=str(a.RecordedAtTime),t=Date.parse(recordedAt);if(!Number.isFinite(t)||now-t>120000||t-now>30000)continue;
   if(pilot){out.push({line,lat,lon,recordedAt,vehicleId:str(j.VehicleRef),destination:str(j.DestinationName)});continue}
   const journey=str(j.FramedVehicleJourneyRef?.DatedVehicleJourneyRef)||str(j.VehicleJourneyRef);
