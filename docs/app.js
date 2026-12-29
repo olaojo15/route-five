@@ -5,6 +5,10 @@ const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cl
 function read(){try{return JSON.parse(localStorage.getItem('route-five-settings-v1'))||{}}catch{return {}}}
 const defaultFeed='https://route-five.olaojo15.workers.dev';
 let settings={backend:defaultFeed,...read()},data,vehicles=[],liveState='not connected',destIdx=0,reverse=false,planning=false,full=false,epoch=0,streetMap=null,journeyLayer=null,streetMarkers=new Map(),mapFailed=false;
+try{
+ reverse=sessionStorage.getItem('r5-refresh-dir')==='return';
+ sessionStorage.removeItem('r5-refresh-dir');
+}catch{}
 const save=()=>{try{localStorage.setItem('route-five-settings-v1',JSON.stringify(settings))}catch{}};
 let date=londonParts().date,time=hhmm(londonParts().seconds);
 function theme(){if(settings.theme==='light'||settings.theme==='dark')document.documentElement.dataset.theme=settings.theme;else delete document.documentElement.dataset.theme}

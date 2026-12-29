@@ -1,6 +1,6 @@
-<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102e29"><title>Route Five</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css"></head>
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102e29"><title>Route Five</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css"><style>@media(max-width:410px){header .brand{gap:6px}header p{font-size:11px}header h1{font-size:19px}}@media(max-width:355px){header .brand .route-logo{display:none}}</style></head>
 <body><main class="shell">
-<header><div class="brand"><div class="route-logo">5</div><div><h1>Route Five</h1><p>Maidstone — Hawkhurst</p></div></div><button class="icon" id="settingsBtn" aria-label="Settings">⚙</button></header>
+<header><div class="brand"><div class="route-logo">5</div><div><h1>Route Five</h1><p>Maidstone — Hawkhurst</p></div></div><div style="display:flex;align-items:center;gap:7px"><button type="button" id="homeRefresh" class="textBtn" style="min-height:44px;white-space:nowrap">↻ Refresh</button><button class="icon" id="settingsBtn" aria-label="Settings">⚙</button></div></header>
 <details class="panel" id="pilot" hidden>
 <summary style="cursor:pointer;font-weight:700">Route 7 · Watch a live bus</summary>
 <p class="small">Temporary trial until Tuesday · Checks every 30 seconds. The marker moves when a fresh position arrives.</p>
@@ -21,24 +21,28 @@
 <section id="savedSection" class="panel" hidden><div class="sectionHead"><h2>Saved times</h2></div><div id="saved"></div></section>
 <section class="panel alerts"><h2>Service updates</h2><p>Check Arriva's official service notices before travelling, especially during diversions or school holidays.</p><a href="https://www.arrivabus.co.uk/services/AKS_MD_5" target="_blank" rel="noopener">Arriva Route 5 updates ↗</a></section>
 </div><section class="panel" id="error" hidden role="alert"></section>
-<footer><p>Route Five · v4.1</p><span id="feedInfo">Timetable loading</span><p>Source: Department for Transport Bus Open Data Service, OGL v3. Live locations and estimated times may be incomplete; arrive before the advertised departure.</p></footer>
+<footer><p>Route Five · v4.2</p><span id="feedInfo">Timetable loading</span><p>Source: Department for Transport Bus Open Data Service, OGL v3. Live locations and estimated times may be incomplete; arrive before the advertised departure.</p></footer>
 </main>
-<dialog id="settings"><form method="dialog"><div class="sectionHead"><h2>Settings</h2><button class="icon" aria-label="Close settings">×</button></div></form><button type="button" id="reloadApp" class="secondary">Refresh app · v4.1</button><label>Appearance<select id="themeSelect"><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label><button class="secondary" id="editJourneys">Edit favourite stops</button><details><summary>Live data connection</summary><p class="small">Route Five checks for live positions every 30 seconds while open. To reconnect, use https://route-five.olaojo15.workers.dev. Never enter an API key here.</p><label>Backend URL<input id="backendInput" type="url" placeholder="https://route-five.olaojo15.workers.dev"></label><button id="backendSave" class="primary">Connect</button><button id="backendClear" class="textBtn">Disconnect live feed</button></details><p class="small">To install on iPhone: open in Safari, Share, Add to Home Screen.</p></dialog>
-<script src="vendor/leaflet.js"></script><script type="module" src="app.js?v=20261229-4"></script><script type="module">
-const refreshApp=document.querySelector('#reloadApp');
-refreshApp.onclick=async()=>{
- refreshApp.disabled=true;
- refreshApp.textContent='Checking for updates…';
- try{
-  const registration=await navigator.serviceWorker?.getRegistration();
-  if(registration)await registration.update();
- }catch{}
- location.reload();
-};
+<dialog id="settings"><form method="dialog"><div class="sectionHead"><h2>Settings</h2><button class="icon" aria-label="Close settings">×</button></div></form><button type="button" id="reloadApp" class="secondary">Refresh app · v4.2</button><label>Appearance<select id="themeSelect"><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label><button class="secondary" id="editJourneys">Edit favourite stops</button><details><summary>Live data connection</summary><p class="small">Route Five checks for live positions every 30 seconds while open. To reconnect, use https://route-five.olaojo15.workers.dev. Never enter an API key here.</p><label>Backend URL<input id="backendInput" type="url" placeholder="https://route-five.olaojo15.workers.dev"></label><button id="backendSave" class="primary">Connect</button><button id="backendClear" class="textBtn">Disconnect live feed</button></details><p class="small">To install on iPhone: open in Safari, Share, Add to Home Screen.</p></dialog>
+<script src="vendor/leaflet.js"></script><script type="module" src="app.js?v=20261229-42"></script><script type="module">
+function rememberDirection(){
+ try{sessionStorage.setItem('r5-refresh-dir',document.querySelector('#backBtn').getAttribute('aria-pressed')==='true'?'return':'out')}catch{}
+}
+function refreshRoute(){
+ rememberDirection();
+ const button=document.querySelector('#homeRefresh');
+ button.disabled=true;
+ button.textContent='Updating…';
+ const target=new URL('index.html',location.href);
+ target.searchParams.set('refresh',Date.now());
+ location.replace(target.href);
+}
+document.querySelector('#homeRefresh').onclick=refreshRoute;
+document.querySelector('#reloadApp').onclick=refreshRoute;
 if('serviceWorker' in navigator){
  let controlled=!!navigator.serviceWorker.controller;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
-  if(controlled&&!document.querySelector('dialog[open]')&&document.querySelector('#setup').hidden)location.reload();
+  if(controlled&&!document.querySelector('dialog[open]')&&document.querySelector('#setup').hidden){rememberDirection();location.reload()}
   controlled=true;
  });
  let checked=0;
