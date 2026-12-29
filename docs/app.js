@@ -30,12 +30,19 @@ function update(){
  let next=rows[0],futureDay=day;
  if(!next&&!planning&&valid){for(let i=1;i<=14;i++){let d=shiftDate(day,i);if(d.replaceAll('-','')>data.validUntil)break;let options=groupDepartures(data,from,to,d,0);if(options.length){futureDay=d;next={...options[0],boardDate:d};rows=options.map(r=>({...r,boardDate:d}));break}}}
  const live=!!next?.pred;
+ const panel=$('streetMap').closest('.mapPanel'),hero=$('countdown').closest('.hero');
+ panel.hidden=planning;
+ if(panel.nextElementSibling!==hero)hero.before(panel);
+ panel.querySelector('h2').textContent='Where is the bus?';
+ hero.querySelector('.eyebrow').textContent=live?'ESTIMATE AT YOUR STOP':'TIMETABLE ONLY';
+ $('countdown').style.fontSize=live?'':'32px';
+ $('countdown').style.letterSpacing=live?'':'normal';
  text('statusTag',live?'LIVE ESTIMATE':planning?'TIMETABLE':valid?'SCHEDULED':'DATA UNAVAILABLE');
  if(next){
   const eta=next.pred?.time??next.departure;
-  const countdown=!planning&&futureDay===day?Math.max(0,Math.ceil((eta-after)/60)):null;
-  text('countdown',countdown===null?hhmm(eta):countdown===0?'Due':countdown+' min');
-  text('arrivalLabel',(futureDay!==day?dayLabel(futureDay)+' · ':'')+(live?'Expected at ':'Scheduled at ')+hhmm(eta));
+  const countdown=live&&!planning&&futureDay===day?Math.max(0,Math.ceil((next.pred.expected-Number(n))/60000)):null;
+  text('countdown',countdown===null?hhmm(eta):countdown===0?'Estimated now':countdown+' min');
+  text('arrivalLabel',(futureDay!==day?dayLabel(futureDay)+' · ':'')+(live?'Estimated at '+hhmm(eta):planning?'Scheduled departure':'Scheduled time · arrival unconfirmed'));
   text('departureMeta','Stop code: '+data.stops[next.from].code);
   text('destinationMeta',next.headsign);
  }else{
@@ -45,9 +52,67 @@ function update(){
  text('followingHeading',full?'Full timetable':futureDay!==day?'Following departures · '+dayLabel(futureDay):'Following buses');
  text('allBtn',full?'Show next buses':'Full timetable');
  $('departures').replaceChildren(...(current.length?current.map(r=>rowNode(r,r.pred,false)):[el('p','small','No further departures in this view.')]));
- drawMap(from,to);renderSaved();
+ if(!planning)drawMap(from,to,live?next:null);renderSaved();
 }
-function drawMap(from,to){
+const busKey=v=>String(v.vehicleId||v.journey||v.journeyCode||'');
+let selected='',mode='follow',journeyView='',localZoom=16,controls,follow,overview,picker,info;
+function refreshControls(){
+ follow.textContent=mode==='follow'&&streetMarkers.has(selected)?'Following bus':'Follow bus';
+ follow.disabled=!streetMarkers.has(selected);
+ for(const [button,on] of [[follow,mode==='follow'&&!follow.disabled],[overview,mode==='route']]){
+  button.classList.toggle('active',on);
+  button.setAttribute('aria-pressed',String(on));
+ }
+}
+function centreBus(){
+ const marker=streetMarkers.get(selected);
+ if(!marker)return;
+ mode='follow';
+ streetMap.setView(marker.getLatLng(),localZoom,{animate:false});
+ refreshControls();
+}
+function setupView(bounds){
+ controls=el('div','');
+ const bar=el('div','seg');
+ follow=el('button','','Follow bus');
+ overview=el('button','','Whole route');
+ picker=el('select','');
+ picker.setAttribute('aria-label','Choose a Route 5 bus');
+ info=el('p','small');
+ info.style.cssText='font-size:14px;line-height:1.45;margin:8px 0';
+ bar.append(follow,overview);
+ controls.append(info,picker,bar);
+ $('streetMap').before(controls);
+ follow.onclick=centreBus;
+ overview.onclick=()=>{
+  mode='route';
+  streetMap.fitBounds(bounds,{padding:[24,24],animate:false});
+  refreshControls();
+ };
+ picker.onchange=()=>{selected=picker.value;centreBus();update()};
+ streetMap.on('dragstart',()=>{mode='browse';refreshControls()});
+ streetMap.on('zoomend',()=>{
+  if(mode==='follow'&&streetMarkers.has(selected))localZoom=Math.max(15,streetMap.getZoom());
+ });
+}
+function moveBus(marker,pos,tracking){
+ const start=marker.getLatLng(),distance=start.distanceTo(pos);
+ if(distance===0){if(tracking)streetMap.panTo(pos,{animate:false});return}
+ cancelAnimationFrame(marker.frame);
+ const smooth=distance<650&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const duration=Math.min(2400,500+distance*6);
+ if(tracking)streetMap.panTo(pos,{animate:smooth,duration:duration/1000,easeLinearity:0.5});
+ if(!smooth){marker.setLatLng(pos);return}
+ const began=performance.now();
+ function step(now){
+  const t=Math.min(1,Math.max(0,(now-began)/duration));
+  const p=1-(1-t)**2;
+  marker.setLatLng(t===1?pos:[start.lat+(pos[0]-start.lat)*p,start.lng+(pos[1]-start.lng)*p]);
+  if(t<1)marker.frame=requestAnimationFrame(step);
+ }
+ marker.frame=requestAnimationFrame(step);
+}
+function drawMap(from,to,next){
  const svg=$('routeMap');svg.replaceChildren();
  const ns='http://www.w3.org/2000/svg',make=(tag,attrs)=>{const o=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))o.setAttribute(k,String(v));return o};
  const all=Object.values(data.stops),latmin=Math.min(...all.map(s=>s.lat)),latmax=Math.max(...all.map(s=>s.lat)),lonmin=Math.min(...all.map(s=>s.lon)),lonmax=Math.max(...all.map(s=>s.lon));
@@ -59,37 +124,91 @@ function drawMap(from,to){
  if(groups[to]?.length)add(groups[to][0],'#1d745a','To');
  const fresh=vehicles.filter(v=>Number.isFinite(v.lat)&&Number.isFinite(v.lon)&&Date.now()-Date.parse(v.recordedAt)<120000&&Date.now()-Date.parse(v.recordedAt)>-30000&&v.lat>=latmin-.01&&v.lat<=latmax+.01&&v.lon>=lonmin-.01&&v.lon<=lonmax+.01);
  for(const v of fresh){const [x,y]=xy(v);svg.append(make('rect',{x:x-13,y:y-12,width:26,height:25,rx:7,fill:'#215d4d',stroke:'#fff','stroke-width':2}));const t=make('text',{x,y:y+5,'text-anchor':'middle',fill:'#fff','font-size':15,'font-weight':800});t.textContent='5';svg.append(t)}
- drawStreet(from,to,representative,fresh);
+ drawStreet(from,to,representative,fresh,next);
  text('mapStatus',fresh.length?fresh.length+' live '+(fresh.length===1?'bus':'buses'):liveState);
  $('vehicleList').replaceChildren(...fresh.map(v=>el('div','vehicle',(v.destination||'Route 5')+' · reported '+Math.max(0,Math.floor((Date.now()-Date.parse(v.recordedAt))/1000))+'s ago')));
 }
 
-function drawStreet(from,to,representative,fresh){
+function drawStreet(from,to,representative,fresh,next){
+ show('vehicleList',true);
  if(!window.L||mapFailed)return;
  try{
   if(!streetMap){
    show('streetMap',true);show('routeMap',false);
-   streetMap=L.map('streetMap',{scrollWheelZoom:false});
+   streetMap=L.map('streetMap',{scrollWheelZoom:false,minZoom:9,maxZoom:19});
    const bounds=L.latLngBounds(Object.values(data.stops).map(s=>[s.lat,s.lon]));
-   streetMap.fitBounds(bounds,{padding:[20,20]});
+   streetMap.setMaxBounds(bounds.pad(.45));
+   setupView(bounds);
+   $('streetMap').closest('.mapPanel').querySelector('svg#routeMap + p').textContent='Checks every 30 seconds. Movement between GPS reports and the dashed route are approximate.';
    const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'});
-   tiles.on('tileerror',()=>{mapFailed=true;show('streetMap',false);show('routeMap',true);streetMap.remove();streetMap=null;streetMarkers.clear()});tiles.addTo(streetMap);
+   let tileErrors=0;
+   tiles.on('tileload',()=>{tileErrors=0});
+   tiles.on('tileerror',()=>{if(!streetMap||++tileErrors<5)return;controls.hidden=true;show("vehicleList",true);mapFailed=true;show('streetMap',false);show('routeMap',true);for(const m of streetMarkers.values())cancelAnimationFrame(m.frame);streetMap.remove();streetMap=null;streetMarkers.clear()});tiles.addTo(streetMap);
    streetLayer=L.layerGroup().addTo(streetMap);journeyLayer=L.layerGroup().addTo(streetMap);
    for(const t of representative)L.polyline(t.times.map(r=>[data.stops[r[0]].lat,data.stops[r[0]].lon]),{color:'#357c67',weight:3,dashArray:'6 5',opacity:.65}).addTo(streetLayer);
   }
   if(!streetMap)return;
+  streetMap.invalidateSize({animate:false});
   journeyLayer.clearLayers();const groups=stopGroups(data);
   for(const [name,label,colour] of [[from,'From','#ce943b'],[to,'To','#186f55']]){
    const g=groups[name]||[];for(const id of g){const s=data.stops[id];const hint=el('span','',label+': '+s.name+' ('+s.code+')');L.circleMarker([s.lat,s.lon],{radius:7,color:'#fff',weight:2,fill:true,fillColor:colour,fillOpacity:1}).bindTooltip(hint).addTo(journeyLayer)}
   }
-  const keys=new Set();for(const v of fresh){
-   const k=v.vehicleId||v.journey||v.journeyCode;if(!k)continue;keys.add(k);
-   let m=streetMarkers.get(k);const position=[v.lat,v.lon];
-   if(!m){m=L.marker(position,{icon:L.divIcon({html:'<span>5</span>',className:'route-bus-icon',iconSize:[32,32],iconAnchor:[16,16]})}).addTo(streetMap);streetMarkers.set(k,m)}else m.setLatLng(position);
-   m.bindTooltip(el('span','',v.destination||'Route 5'));
+  const origin=data.stops[next?.from||groups[from][0]];
+  const home=[origin.lat,origin.lon];
+  const buses=new Map(fresh.filter(busKey).map(v=>[busKey(v),v]));
+  if(journeyView!==JSON.stringify([from,to])){
+   journeyView=JSON.stringify([from,to]);selected='';mode='follow';
+   streetMap.setView(home,localZoom,{animate:false});
   }
-  for(const [k,m] of streetMarkers)if(!keys.has(k)){m.remove();streetMarkers.delete(k)}
- }catch{mapFailed=true;show('streetMap',false);show('routeMap',true)}
+  if(selected&&!buses.has(selected)&&!buses.size&&liveState==='No current reports')selected='';
+  if(!selected&&buses.size){
+   const matched=next&&fresh.find(v=>busKey(v)&&livePrediction(next,[v]));
+   const distance=v=>streetMap.distance(home,[v.lat,v.lon]);
+   selected=busKey(matched||[...buses.values()].sort((a,b)=>distance(a)-distance(b))[0]);
+  }
+  const missing=selected&&!buses.has(selected);
+  const options=[...buses].map(([key,v])=>new Option('Bus '+key+' · '+(v.destination||'Route 5').replaceAll('_',' '),key));
+  if(missing)options.unshift(new Option('Bus '+selected+' · waiting for GPS',selected));
+  if(options.length!==picker.options.length||options.some((o,i)=>o.text!==picker.options[i].text||o.value!==picker.options[i].value))picker.replaceChildren(...options);
+  picker.hidden=options.length<2;
+  picker.value=selected;
+  for(const [k,m] of streetMarkers)if(!buses.has(k)){
+   cancelAnimationFrame(m.frame);m.remove();streetMarkers.delete(k);
+  }
+  for(const [k,v] of buses){
+   let m=streetMarkers.get(k);
+   const position=[v.lat,v.lon],tracking=mode==='follow'&&selected===k;
+   if(!m){
+    m=L.marker(position,{title:'Bus '+k,icon:L.divIcon({html:'<span>5</span>',className:'route-bus-icon',iconSize:[32,32],iconAnchor:[16,16]})}).addTo(streetMap);
+    m.getElement().style.transition='none';
+    streetMarkers.set(k,m);
+    m.on('click',()=>{selected=k;centreBus();update()});
+    if(tracking)centreBus();
+   }else if(m.report!==v.recordedAt)moveBus(m,position,tracking);
+   m.report=v.recordedAt;
+   m.setZIndexOffset(k===selected?500:0);
+   m.getElement().firstChild.style.boxShadow=k===selected?'0 0 0 7px #16795d40,0 2px 7px #0005':'';
+   if(!m.getTooltip())m.bindTooltip(el('span','',v.destination||'Route 5'));
+  }
+  refreshControls();
+  const current=buses.get(selected);
+  if(current){
+   const point=[current.lat,current.lon];
+   const dist=s=>streetMap.distance(point,[s.lat,s.lon]);
+   const nearest=Object.values(data.stops).reduce((a,b)=>dist(a)<=dist(b)?a:b);
+   const metres=Math.min(...groups[from].map(id=>dist(data.stops[id])));
+   const gap=metres<100?'Within 100 m':metres<1000?'About '+Math.round(metres/10)*10+' m':'About '+(metres/1000).toFixed(1)+' km';
+   const matched=next&&livePrediction(next,[current]);
+   const title=el('strong','',(dist(nearest)<450?'Last seen near ':'Closest stop · ')+nearest.name);
+   title.style.cssText='display:block;font-size:19px;color:var(--ink)';
+   const detail=el('span','',gap+' from '+from+' in a straight line');
+   detail.style.display='block';
+   const state=el('strong','',matched?'Matches your next bus':'Check direction · your bus is unconfirmed');
+   state.style.cssText='display:block;color:var(--ink);margin-bottom:6px';
+   info.replaceChildren(title,detail,state,'Bus '+selected+' · '+(current.destination||'Route 5').replaceAll('_',' ')+' · reported '+Math.max(0,Math.floor((Date.now()-Date.parse(current.recordedAt))/1000))+'s ago');
+  }else info.textContent=missing?'Bus '+selected+' has no fresh position.'+(buses.size?' Choose another bus above.':''):'No live position · the timetable cannot confirm arrival';
+  show('vehicleList',false);
+ }catch(error){console.warn('Street map unavailable',error);if(controls)controls.hidden=true;mapFailed=true;show('streetMap',false);show('routeMap',true)}
 }
 
 function fillSetup(){
