@@ -1,4 +1,4 @@
-import {londonParts,shiftDate,hhmm,stopGroups,groupDepartures,livePrediction} from './engine.js';
+import {active,londonParts,shiftDate,hhmm,stopGroups,groupDepartures,livePrediction} from './engine.js';
 const $=id=>document.getElementById(id), show=(id,b)=>$(id).hidden=!b, text=(id,s)=>$(id).textContent=s;
 const btn=(id,b)=>{$(id).classList.toggle('active',b);$(id).setAttribute('aria-pressed',String(b))};
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
@@ -80,6 +80,11 @@ function renderSignal(panel,next,now){
   colour='#a21c28';bg='#ffe3e5';label=notice.time+' bus appears to have passed';
  }else if(v)label='Waiting for a newer position';
  else if(liveState==='Live feed unavailable'||liveState==='Not connected')label=liveState;
+ else if(next){
+  const today=londonParts(now);
+  const later=next.serviceDate!==today.date||next.trip.times[0][1]>today.seconds;
+  label=(later?'Next scheduled bus · ':'No live fix for ')+hhmm(next.departure)+(next.serviceDate!==today.date?' · '+dayLabel(next.serviceDate):'');
+ }else label='No scheduled bus in this view';
  const detail=passed&&v&&now-stamp<=60000?notice.time+' bus appears to have passed.':'';
  const message=label+'|'+detail;
  if(signal.message===message)return;
@@ -94,6 +99,23 @@ function renderSignal(panel,next,now){
   signal.append(previous);
  }
 }
+// BODS and GTFS use different journey identifiers. Resolve the scheduled
+// origin against every active Route 5 trip, not just the selected stop pair.
+let feedSummary='';
+const normaliseTerminus=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function matchReport(rows,v){
+ const origin=Date.parse(v.originAimedDepartureTime);
+ if(!Number.isFinite(origin))return;
+ const start=londonParts(new Date(origin)),dest=normaliseTerminus(v.destination);
+ const trips=data.trips.filter(t=>active(data,t.service,start.date)&&
+  Math.abs(t.times[0][1]-start.seconds)<=60);
+ const exact=trips.filter(t=>v.journey===t.id||t.journey&&(v.journeyCode===t.journey||v.journey===t.journey));
+ const possible=exact.length?exact:trips.filter(t=>dest&&t.times[0][1]===start.seconds&&normaliseTerminus(t.headsign)===dest);
+ if(possible.length!==1)return;
+ const trip=possible[0];
+ if(dest&&normaliseTerminus(trip.headsign)!==dest&&trips.some(t=>normaliseTerminus(t.headsign)===dest))return;
+ return rows.find(r=>r.serviceDate===start.date&&r.id===trip.id);
+}
 function journeyReports(rows,now){
  const result=new Map(),latest=new Map();
  for(const v of vehicles){
@@ -101,15 +123,16 @@ function journeyReports(rows,now){
   if(!key||!Number.isFinite(stamp)||now-stamp>=120000||stamp-now>30000)continue;
   if(!latest.has(key)||stamp>Date.parse(latest.get(key).recordedAt))latest.set(key,v);
  }
+ feedSummary=latest.size?'No confirmed bus approaching this stop':'No recent Route 5 GPS reports';
+ let lastPassed=-1;
  for(const v of latest.values()){
-  const origin=Date.parse(v.originAimedDepartureTime);
-  if(!Number.isFinite(origin))continue;
-  const start=londonParts(new Date(origin));
-  const matches=rows.filter(r=>r.serviceDate===start.date&&Math.abs(r.trip.times[0][1]-start.seconds)<=60&&
-   (v.journey===r.id||r.journey&&(v.journeyCode===r.journey||v.journey===r.journey)));
-  if(matches.length!==1)continue;
-  const row=matches[0];
+  const row=matchReport(rows,v);
+  if(!row)continue;
   const position=positionOnTrip(row,v);
+  if(position==='after'&&row.departure>lastPassed){
+   lastPassed=row.departure;
+   feedSummary=hhmm(row.departure)+' service already beyond your stop';
+  }
   observePass(row,v,position,now);
   if(position!=='before')continue;
   const call=v.calls?.find(c=>c.stop===row.from&&c.expected);
@@ -134,7 +157,7 @@ function update(){
  const today=rows;
  rows=rows.map(r=>{
   const vehicle=reports.get(r);
-  return {...r,boardDate:day,vehicle,pred:vehicle?livePrediction(r,[vehicle],n):null};
+  return {...r,boardDate:day,vehicle,pred:vehicle?livePrediction(r,[{...vehicle,journey:r.id}],n):null};
  }).filter(r=>notice?.trip!==tripKey(r)&&(r.vehicle||r.departure>=after)).sort((a,b)=>(a.pred?.time??a.departure)-(b.pred?.time??b.departure));
  let next=rows[0],futureDay=day;
  if(!next&&!planning&&valid){for(let i=1;i<=14;i++){let d=shiftDate(day,i);if(d.replaceAll('-','')>data.validUntil)break;let options=groupDepartures(data,from,to,d,0);if(options.length){futureDay=d;next={...options[0],boardDate:d};rows=options.map(r=>({...r,boardDate:d}));break}}}
@@ -240,7 +263,7 @@ function drawMap(from,to,next){
  const fresh=next?.vehicle?[next.vehicle]:[];
  for(const v of fresh){const [x,y]=xy(v);svg.append(make('rect',{x:x-13,y:y-12,width:26,height:25,rx:7,fill:'#215d4d',stroke:'#fff','stroke-width':2}));const t=make('text',{x,y:y+5,'text-anchor':'middle',fill:'#fff','font-size':15,'font-weight':800});t.textContent='5';svg.append(t)}
  drawStreet(from,to,representative,fresh,next);
- text('mapStatus',fresh.length?'Live GPS':liveState==='No current reports'?'Waiting for GPS':liveState);
+ text('mapStatus',fresh.length?'Live GPS':liveState==='No current reports'?'No live match':liveState);
  $('vehicleList').replaceChildren(...(!fresh.length?[el('p','small','Waiting for your bus’s live location')]:[]),...fresh.map(v=>el('div','vehicle',(v.destination||'Route 5')+' · reported '+Math.max(0,Math.floor((Date.now()-Date.parse(v.recordedAt))/1000))+'s ago')));
 }
 
@@ -317,7 +340,7 @@ function drawStreet(from,to,representative,fresh,next){
    const state=el('strong','',from+' → '+to+' · scheduled '+hhmm(next.departure));
    state.style.cssText='display:block;color:var(--ink);margin-bottom:6px';
    info.replaceChildren(title,detail,state,'Bus '+selected+' · '+(current.destination||'Route 5').replaceAll('_',' ')+' · reported '+Math.max(0,Math.floor((Date.now()-Date.parse(current.recordedAt))/1000))+'s ago');
-  }else info.textContent='Board at '+from+' → '+to;
+  }else info.textContent=liveState==='No current reports'?feedSummary+' · checking every 30 seconds':'Board at '+from+' → '+to;
   show('vehicleList',false);
  }catch(error){console.warn('Street map unavailable',error);if(controls)controls.hidden=true;mapFailed=true;show('streetMap',false);show('routeMap',true)}
 }
