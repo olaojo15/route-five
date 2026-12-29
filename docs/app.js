@@ -21,7 +21,7 @@ function rowNode(row,prediction,indicateDate=false){
 // A position alone cannot identify a service. Require a dated trip match first.
 // Compare distances to the incoming and outgoing legs in local metres.
 // Stop-to-stop lines are approximate, so discard ambiguous and off-route fixes.
-function approaching(row,v){
+function positionOnTrip(row,v){
  const stops=row.trip.times.map(([id])=>data.stops[id]);
  const board=row.trip.times.findIndex(([id])=>id===row.from);
  if(board<0||!Number.isFinite(v.lat)||!Number.isFinite(v.lon))return false;
@@ -35,7 +35,64 @@ function approaching(row,v){
   else after=Math.min(after,distance);
  }
  const gap=Math.hypot(...points[board]);
- return (gap<=25&&after>=gap-2)||(before<500&&before+10<after);
+ if((gap<=25&&after>=gap-2)||(before<500&&before+10<after))return 'before';
+ if(gap>90&&after<250&&after+60<before)return 'after';
+ return 'uncertain';
+}
+// Keep evidence only for the journey currently being watched, in memory.
+let watched=null,notice=null,signal=null,viewId='';
+const tripKey=r=>JSON.stringify([r.serviceDate,r.id,r.from,r.to,r.departure]);
+function observePass(row,v,position,now){
+ if(!watched||watched.trip!==tripKey(row)||watched.bus!==busKey(v))return;
+ const stamp=Date.parse(v.recordedAt);
+ if(stamp<=watched.last)return;
+ watched.last=stamp;
+ if(position!=='after'||now-stamp>60000||stamp-watched.before>240000){
+  watched.firstAfter=null;return;
+ }
+ if(!watched.firstAfter||stamp-watched.firstAfter>90000){watched.firstAfter=stamp;return}
+ if(stamp-watched.firstAfter<10000)return;
+ notice={trip:watched.trip,time:hhmm(row.departure),stamp};
+ watched=null;
+}
+function renderSignal(panel,next,now){
+ if(!signal){
+  signal=el('div','');
+  signal.setAttribute('role','status');
+  signal.style.cssText='margin:12px 0 8px;padding:13px;border-radius:13px;font-size:17px;font-weight:700;line-height:1.35';
+  panel.querySelector('.sectionHead').after(signal);
+ }
+ const v=next?.vehicle,stamp=v&&Date.parse(v.recordedAt);
+ const passed=notice&&now-notice.stamp<300000;
+ let colour='#57616c',bg='#edf0f3',label='Waiting for live location';
+ if(v&&now-stamp<=60000){
+  const trip=tripKey(next),bus=busKey(v);
+  if(watched?.trip!==trip||watched.bus!==bus||stamp>watched.last)
+   watched={trip,bus,last:stamp,before:stamp,firstAfter:null};
+  const stop=data.stops[next.from];
+  const gap=Math.hypot((v.lon-stop.lon)*70000,(v.lat-stop.lat)*111200);
+  if(gap<=500){
+   colour='#874500';bg='#fff0c2';label=gap<=40?'Bus very close to your stop':'Bus nearby · within 500 m';
+  }else{
+   colour='#14603c';bg='#dcf6e7';label='Bus approaching';
+  }
+ }else if(passed){
+  colour='#a21c28';bg='#ffe3e5';label=notice.time+' bus appears to have passed';
+ }else if(v)label='Waiting for a newer position';
+ else if(liveState==='Live feed unavailable'||liveState==='Not connected')label=liveState;
+ const detail=passed&&v&&now-stamp<=60000?notice.time+' bus appears to have passed.':'';
+ const message=label+'|'+detail;
+ if(signal.message===message)return;
+ signal.message=message;
+ signal.style.background=bg;signal.style.color=colour;
+ const lamp=el('span','');
+ lamp.style.cssText='display:inline-block;background:currentColor;width:15px;height:15px;border-radius:50%;margin-right:9px;vertical-align:-1px';
+ signal.replaceChildren(lamp,label);
+ if(detail){
+  const previous=el('div','',detail);
+  previous.style.cssText='margin-top:7px;border-radius:7px;padding:6px;color:#a21c28;background:#ffe3e5;font-size:14px';
+  signal.append(previous);
+ }
 }
 function journeyReports(rows,now){
  const result=new Map(),latest=new Map();
@@ -52,7 +109,9 @@ function journeyReports(rows,now){
    (v.journey===r.id||r.journey&&(v.journeyCode===r.journey||v.journey===r.journey)));
   if(matches.length!==1)continue;
   const row=matches[0];
-  if(!approaching(row,v))continue;
+  const position=positionOnTrip(row,v);
+  observePass(row,v,position,now);
+  if(position!=='before')continue;
   const call=v.calls?.find(c=>c.stop===row.from&&c.expected);
   if(call&&!(Date.parse(call.expected)>=+now))continue;
   // Two distinct vehicles claiming one departure is not a reliable match.
@@ -68,17 +127,21 @@ function update(){
  const n=new Date(),now=londonParts(n),day=planning?date:now.date,after=planning?planTime():now.seconds;
  const compact=day.replaceAll('-',''),valid=compact>=data.validFrom&&compact<=data.validUntil;
  let rows=valid?groupDepartures(data,from,to,day,planning?after:0,false):[];
+ const view=JSON.stringify([from,to,day,planning]);
+ if(view!==viewId){viewId=view;watched=null;notice=null}
+ if(watched&&n-watched.before>240000)watched=null;
  const reports=planning?new Map():journeyReports(rows,n);
  const today=rows;
  rows=rows.map(r=>{
   const vehicle=reports.get(r);
   return {...r,boardDate:day,vehicle,pred:vehicle?livePrediction(r,[vehicle],n):null};
- }).filter(r=>r.vehicle||r.departure>=after).sort((a,b)=>(a.pred?.time??a.departure)-(b.pred?.time??b.departure));
+ }).filter(r=>notice?.trip!==tripKey(r)&&(r.vehicle||r.departure>=after)).sort((a,b)=>(a.pred?.time??a.departure)-(b.pred?.time??b.departure));
  let next=rows[0],futureDay=day;
  if(!next&&!planning&&valid){for(let i=1;i<=14;i++){let d=shiftDate(day,i);if(d.replaceAll('-','')>data.validUntil)break;let options=groupDepartures(data,from,to,d,0);if(options.length){futureDay=d;next={...options[0],boardDate:d};rows=options.map(r=>({...r,boardDate:d}));break}}}
  const live=!!next?.pred;
  const panel=$('streetMap').closest('.mapPanel'),hero=$('countdown').closest('.hero');
  panel.hidden=planning;
+ if(!planning)renderSignal(panel,next,n);
  if(panel.nextElementSibling!==hero)hero.before(panel);
  panel.querySelector('h2').textContent='Where is the bus?';
  hero.querySelector('.eyebrow').textContent=live?'ESTIMATE AT YOUR STOP':'TIMETABLE ONLY';
@@ -254,7 +317,7 @@ function drawStreet(from,to,representative,fresh,next){
    const state=el('strong','',from+' → '+to+' · scheduled '+hhmm(next.departure));
    state.style.cssText='display:block;color:var(--ink);margin-bottom:6px';
    info.replaceChildren(title,detail,state,'Bus '+selected+' · '+(current.destination||'Route 5').replaceAll('_',' ')+' · reported '+Math.max(0,Math.floor((Date.now()-Date.parse(current.recordedAt))/1000))+'s ago');
-  }else info.textContent='Waiting for your bus’s live location · '+from+' → '+to;
+  }else info.textContent='Board at '+from+' → '+to;
   show('vehicleList',false);
  }catch(error){console.warn('Street map unavailable',error);if(controls)controls.hidden=true;mapFailed=true;show('streetMap',false);show('routeMap',true)}
 }
