@@ -21,10 +21,35 @@
 <section id="savedSection" class="panel" hidden><div class="sectionHead"><h2>Saved times</h2></div><div id="saved"></div></section>
 <section class="panel alerts"><h2>Service updates</h2><p>Check Arriva's official service notices before travelling, especially during diversions or school holidays.</p><a href="https://www.arrivabus.co.uk/services/AKS_MD_5" target="_blank" rel="noopener">Arriva Route 5 updates ↗</a></section>
 </div><section class="panel" id="error" hidden role="alert"></section>
-<footer><span id="feedInfo">Timetable loading</span><p>Source: Department for Transport Bus Open Data Service, OGL v3. Live locations and estimated times may be incomplete; arrive before the advertised departure.</p></footer>
+<footer><p>Route Five · v4.1</p><span id="feedInfo">Timetable loading</span><p>Source: Department for Transport Bus Open Data Service, OGL v3. Live locations and estimated times may be incomplete; arrive before the advertised departure.</p></footer>
 </main>
-<dialog id="settings"><form method="dialog"><div class="sectionHead"><h2>Settings</h2><button class="icon" aria-label="Close settings">×</button></div></form><label>Appearance<select id="themeSelect"><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label><button class="secondary" id="editJourneys">Edit favourite stops</button><details><summary>Live data connection</summary><p class="small">Route Five checks for live positions every 30 seconds while open. To reconnect, use https://route-five.olaojo15.workers.dev. Never enter an API key here.</p><label>Backend URL<input id="backendInput" type="url" placeholder="https://route-five.olaojo15.workers.dev"></label><button id="backendSave" class="primary">Connect</button><button id="backendClear" class="textBtn">Disconnect live feed</button></details><p class="small">To install on iPhone: open in Safari, Share, Add to Home Screen.</p></dialog>
-<script src="vendor/leaflet.js"></script><script type="module" src="app.js?v=dbd8529"></script><script type="module">
+<dialog id="settings"><form method="dialog"><div class="sectionHead"><h2>Settings</h2><button class="icon" aria-label="Close settings">×</button></div></form><button type="button" id="reloadApp" class="secondary">Refresh app · v4.1</button><label>Appearance<select id="themeSelect"><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label><button class="secondary" id="editJourneys">Edit favourite stops</button><details><summary>Live data connection</summary><p class="small">Route Five checks for live positions every 30 seconds while open. To reconnect, use https://route-five.olaojo15.workers.dev. Never enter an API key here.</p><label>Backend URL<input id="backendInput" type="url" placeholder="https://route-five.olaojo15.workers.dev"></label><button id="backendSave" class="primary">Connect</button><button id="backendClear" class="textBtn">Disconnect live feed</button></details><p class="small">To install on iPhone: open in Safari, Share, Add to Home Screen.</p></dialog>
+<script src="vendor/leaflet.js"></script><script type="module" src="app.js?v=20261229-4"></script><script type="module">
+const refreshApp=document.querySelector('#reloadApp');
+refreshApp.onclick=async()=>{
+ refreshApp.disabled=true;
+ refreshApp.textContent='Checking for updates…';
+ try{
+  const registration=await navigator.serviceWorker?.getRegistration();
+  if(registration)await registration.update();
+ }catch{}
+ location.reload();
+};
+if('serviceWorker' in navigator){
+ let controlled=!!navigator.serviceWorker.controller;
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  if(controlled&&!document.querySelector('dialog[open]')&&document.querySelector('#setup').hidden)location.reload();
+  controlled=true;
+ });
+ let checked=0;
+ function checkApp(){
+  if(document.hidden||Date.now()-checked<60000)return;
+  checked=Date.now();
+  navigator.serviceWorker.getRegistration().then(r=>r?.update()).catch(()=>{});
+ }
+ document.addEventListener('visibilitychange',checkApp);
+ window.addEventListener('pageshow',checkApp);
+}
 const panel=document.querySelector('#pilot'),pick=document.querySelector('#pick7'),status=document.querySelector('#status7'),box=document.querySelector('#map7'),focus=document.querySelector('#focus7');
 const end=Date.parse('2026-12-29T00:00:00Z');
 let map,marker,buses=[],chosen='',last,following=true,seq=0,timer,watch;
