@@ -1,5 +1,6 @@
+import {trackMotion} from './motion.js?v=43';
 import {active,londonParts,shiftDate,hhmm,stopGroups,groupDepartures,livePrediction} from './engine.js';
-const $=id=>document.getElementById(id), show=(id,b)=>$(id).hidden=!b, text=(id,s)=>$(id).textContent=s;
+const $=id=>document.getElementById(id), show=(id,b)=>$(id).toggleAttribute('hidden',!b), text=(id,s)=>$(id).textContent=s;
 const btn=(id,b)=>{$(id).classList.toggle('active',b);$(id).setAttribute('aria-pressed',String(b))};
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
 function read(){try{return JSON.parse(localStorage.getItem('route-five-settings-v1'))||{}}catch{return {}}}
@@ -44,6 +45,7 @@ function positionOnTrip(row,v){
  return 'uncertain';
 }
 // Keep evidence only for the journey currently being watched, in memory.
+let motion=null;
 let watched=null,notice=null,signal=null,viewId='';
 const tripKey=r=>JSON.stringify([r.serviceDate,r.id,r.from,r.to,r.departure]);
 function observePass(row,v,position,now){
@@ -78,11 +80,11 @@ function renderSignal(panel,next,now){
   if(gap<=500){
    colour='#874500';bg='#fff0c2';label=gap<=40?'Bus very close to your stop':'Bus nearby · within 500 m';
   }else{
-   colour='#14603c';bg='#dcf6e7';label='Bus approaching';
+   colour='#14603c';bg='#dcf6e7';label=motion?.label==='Stationary'?'Bus stationary on route':'Bus on the way';
   }
  }else if(passed){
   colour='#a21c28';bg='#ffe3e5';label=notice.time+' bus appears to have passed';
- }else if(v)label='Waiting for a newer position';
+ }else if(v)label='Last known position · awaiting GPS';
  else if(liveState==='Live feed unavailable'||liveState==='Not connected')label=liveState;
  else if(next){
   const today=londonParts(now);
@@ -155,7 +157,7 @@ function update(){
  const compact=day.replaceAll('-',''),valid=compact>=data.validFrom&&compact<=data.validUntil;
  let rows=valid?groupDepartures(data,from,to,day,planning?after:0,false):[];
  const view=JSON.stringify([from,to,day,planning]);
- if(view!==viewId){viewId=view;watched=null;notice=null}
+ if(view!==viewId){viewId=view;watched=null;notice=null;motion=null}
  if(watched&&n-watched.before>240000)watched=null;
  const reports=planning?new Map():journeyReports(rows,n);
  const today=rows;
@@ -168,6 +170,8 @@ function update(){
  const live=!!next?.pred;
  const panel=$('streetMap').closest('.mapPanel'),hero=$('countdown').closest('.hero');
  panel.hidden=planning;
+ const tracked=planning?null:next?.vehicle;
+ motion=trackMotion(motion,tracked?tripKey(next)+'/'+busKey(tracked):'',tracked,+n);
  if(!planning)renderSignal(panel,next,n);
  if(panel.nextElementSibling!==hero)hero.before(panel);
  panel.querySelector('h2').textContent='Where is the bus?';
@@ -265,9 +269,12 @@ function drawMap(from,to,next){
  if(leg.length)add(leg[0][0],'#d49b45','From');
  if(leg.length)add(leg.at(-1)[0],'#1d745a','To');
  const fresh=next?.vehicle?[next.vehicle]:[];
+ for(const p of motion?.points.slice(0,-1)||[]){
+  const [cx,cy]=xy(p);svg.append(make('circle',{cx,cy,r:4,fill:'#2554be',stroke:'#fff'}));
+ }
  for(const v of fresh){const [x,y]=xy(v);svg.append(make('rect',{x:x-13,y:y-12,width:26,height:25,rx:7,fill:'#215d4d',stroke:'#fff','stroke-width':2}));const t=make('text',{x,y:y+5,'text-anchor':'middle',fill:'#fff','font-size':15,'font-weight':800});t.textContent='5';svg.append(t)}
  drawStreet(from,to,representative,fresh,next);
- text('mapStatus',fresh.length?'Live GPS':liveState==='No current reports'?'No live match':liveState);
+ text('mapStatus',motion?motion.label:liveState==='No current reports'?'No live match':liveState);
  $('vehicleList').replaceChildren(...(!fresh.length?[el('p','small','Waiting for your bus’s live location')]:[]),...fresh.map(v=>el('div','vehicle',(v.destination||'Route 5')+' · reported '+Math.max(0,Math.floor((Date.now()-Date.parse(v.recordedAt))/1000))+'s ago')));
 }
 
@@ -281,7 +288,7 @@ function drawStreet(from,to,representative,fresh,next){
    const bounds=L.latLngBounds(Object.values(data.stops).map(s=>[s.lat,s.lon]));
    streetMap.setMaxBounds(bounds.pad(.45));
    setupView(bounds);
-   $('streetMap').closest('.mapPanel').querySelector('svg#routeMap + p').textContent='Checks every 30 seconds. Movement between GPS reports and the dashed route are approximate.';
+   $('streetMap').closest('.mapPanel').querySelector('svg#routeMap + p').textContent='Blue dots show previous GPS reports. The dashed route and movement between reports are approximate. Checks every 30 seconds.';
    const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'});
    let tileErrors=0;
    tiles.on('tileload',()=>{tileErrors=0});
@@ -303,9 +310,17 @@ function drawStreet(from,to,representative,fresh,next){
      .bindTooltip(hint,{permanent:label==='Board here',direction:'bottom',offset:[0,10]}).addTo(journeyLayer);
    }
   }
+  // Draw earlier reports only. The bus icon marks the newest fix.
+  const history=motion?.points.slice(0,-1)||[];
+  history.forEach((p,i)=>{
+   const strength=(i+1)/history.length;
+   L.circleMarker([p.lat,p.lon],{radius:3+2*strength,weight:1.5,color:'#fff',
+    fill:true,fillColor:'#2554be',fillOpacity:0.3+0.7*strength,interactive:false})
+    .addTo(journeyLayer);
+  });
   const buses=new Map(fresh.map(v=>[busKey(v),v]));
-  journeyBounds=L.latLngBounds([...path,...fresh.map(v=>[v.lat,v.lon])]);
-  const view=JSON.stringify([from,to,leg[0]?.[0],leg.at(-1)?.[0]]);
+  journeyBounds=L.latLngBounds([...path,...history.map(p=>[p.lat,p.lon]),...fresh.map(v=>[v.lat,v.lon])]);
+  const view=JSON.stringify([from,to,leg[0]?.[0],leg.at(-1)?.[0],motion?.key]);
   const key=fresh.length?busKey(fresh[0]):'';
   if(journeyView!==view||selected!==key){
    journeyView=view;selected=key;mode='follow';
