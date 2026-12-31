@@ -1,7 +1,7 @@
 // The satnav view and the sliding stop list. Positions come from real reports;
 // movement is a replay of the road between the last two of them.
 import {looseBetween,pointAt,bearingAt,slice,aim,shownAt,settled} from './road.js?v=50';
-const STYLE={light:'https://tiles.openfreemap.org/styles/liberty',dark:'https://tiles.openfreemap.org/styles/dark'};
+const STYLE={light:'https://tiles.openfreemap.org/styles/liberty',dark:'https://tiles.openfreemap.org/styles/fiord'};
 const ROW=44,$=id=>document.getElementById(id);
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
 const still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -84,7 +84,10 @@ export function createTracker({onMapFailed}){
   }catch(e){fail(e)}
  }
  function layers(){
-  const empty={type:'FeatureCollection',features:[]},dark=theme==='dark',label=map.getStyle().layers.find(l=>l.type==='symbol')?.id;
+  const empty={type:'FeatureCollection',features:[]},dark=theme==='dark',all=map.getStyle().layers;
+  // Above every road, below the place names that follow them.
+  const roads=all.findLastIndex(l=>l.type==='line'&&l['source-layer']==='transportation'),label=all.slice(roads+1).find(l=>l.type==='symbol')?.id;
+  setTimeout(()=>$('trackMap').querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'),6000);
   map.addSource('r5-road',{type:'geojson',data:empty});map.addSource('r5-stops',{type:'geojson',data:empty});
   const width=k=>['interpolate',['exponential',1.6],['zoom'],10,3*k,15,7*k,18,26*k];
   map.addLayer({id:'r5-case',type:'line',source:'r5-road',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':dark?'#081a2c':'#fff','line-width':width(1.35)}},label);
@@ -117,7 +120,7 @@ export function createTracker({onMapFailed}){
   }
   if(p){
    if(!pin){pin=new maplibregl.Marker({element:el('div','busPin','5'),anchor:'bottom',offset:[0,-52]}).setLngLat([p.lon,p.lat]).addTo(map)}
-   pin.setLngLat([p.lon,p.lat]);
+   pin.setOffset([0,mode==='follow'?-52:-12]);pin.setLngLat([p.lon,p.lat]);
   }else if(pin){pin.remove();pin=null}
  }
  function buttons(){
