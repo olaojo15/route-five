@@ -112,6 +112,7 @@ export function createTracker({onMapFailed}){
    const key=state.key+mode+(p?Math.round(p.s/300):'');if(view===key)return;view=key;
    const {path,board,end}=state,from=p?p.s:path.stopS[board],pts=slice(path,from,p?path.stopS[board]:path.stopS[end]);
    const b=new maplibregl.LngLatBounds();for(const [a,o] of pts.length?pts:[pointAt(path,from)])b.extend([o,a]);if(p)b.extend([p.lon,p.lat]);
+   map.setPadding({top:0,bottom:0,left:0,right:0});
    map.fitBounds(b,{padding:{top:75,bottom:45,left:60,right:60},maxZoom:16,pitch:0,bearing:0,animate:false});
   }
   if(p){

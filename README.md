@@ -35,7 +35,7 @@ CORS limits browser requests to the GitHub Pages origin. It is not authenticatio
 
 ### Limits
 - No fabricated arrival times. BODS supplies vehicle positions; provider expected times appear only when fresh and matched to a specific scheduled trip and stop. If such predictions are not available, the app clearly displays scheduled departures, even while showing live positions.
-- The street map uses OpenStreetMap tiles and Leaflet. The dashed line is a schematic connection of published stops, because BODS has no shape for this route. Fresh bus markers move when the reported GPS coordinate changes; no speculative extrapolation. An offline schematic map is available when tiles fail.
+- The satnav view uses MapLibre with OpenFreeMap tiles (OpenStreetMap data). Movement is a replay of the road between the last two GPS reports, never a guess ahead. `docs/road.json` holds road shapes between stops; any missing leg is drawn as a straight line. Lateness is this app's estimate from the latest report and the timetable. A simple diagram and the stop list remain if the map cannot load.
 - Service alerts link to the operator's official notice page; automatic disruption ingestion and push notifications are not implemented.
 - Settings and saved journeys are device-local, not synchronised between devices.
 - No personal location is requested. Public code contains all stops on the public route, not individual travel arrangements.
