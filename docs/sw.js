@@ -1,5 +1,5 @@
-const CACHE='route-five-v4.3';
-const files=['./','./index.html','./style.css?v=43','./motion.js?v=43','./app.js?v=20261230-43','./engine.js','./data.json','./vendor/leaflet.js','./vendor/leaflet.css','./icon.png','./manifest.webmanifest'];
+const CACHE='route-five-v5.0';
+const files=['./','./index.html','./style.css?v=50','./app.js?v=20261231-50','./tracker.js?v=50','./road.js?v=50','./live.js?v=50','./motion.js?v=50','./engine.js?v=50','./data.json','./road.json','./vendor/maplibre-gl.js','./vendor/maplibre-gl.css','./icon.png','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  await cache.addAll(files.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})));
@@ -13,7 +13,7 @@ self.addEventListener('activate',e=>e.waitUntil((async()=>{
 self.addEventListener('fetch',e=>{
  const req=e.request;
  if(req.method!=='GET'||!req.url.startsWith(self.registration.scope))return;
- const fresh=req.mode==='navigate'||req.destination==='script'||req.destination==='style'||new URL(req.url).pathname.endsWith('/data.json');
+ const fresh=req.mode==='navigate'||req.destination==='script'||req.destination==='style'||/\/(data|road)\.json$/.test(new URL(req.url).pathname);
  e.respondWith((async()=>{
   const cache=await caches.open(CACHE);
   let response;

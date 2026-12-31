@@ -29,6 +29,21 @@ export function departures(data,from,to,date,after=0,all=false){
  // overlapping GTFS calendars can offer equivalent journeys; show distinct actual journeys.
  return result.sort((a,b)=>a.departure-b.departure).filter((r,i,arr)=>i===0||r.departure!==arr[i-1].departure||r.arrival!==arr[i-1].arrival||r.headsign!==arr[i-1].headsign);
 }
+// Different villages share stop names (two Fire Stations, two Churches). Name
+// the town where stops with one name sit more than a kilometre apart.
+const TOWNS=[['Hawkhurst',51.0466,0.5090],['Cranbrook',51.0965,0.5360],['Staplehurst',51.1605,0.5525],['Linton',51.2245,0.5105],['Loose',51.2405,0.5185],['Maidstone',51.2640,0.5250]];
+export function separateNamesakes(data){
+ const far=(a,b)=>Math.hypot((a.lat-b.lat)*111200,(a.lon-b.lon)*70000)>1000;
+ for(const [name,ids] of Object.entries(stopGroups(data))){
+  const stops=ids.map(id=>data.stops[id]);
+  if(!stops.some(a=>stops.some(b=>far(a,b))))continue;
+  for(const s of stops){
+   const d=t=>Math.hypot((s.lat-t[1])*111200,(s.lon-t[2])*70000);
+   s.name=name+' ('+TOWNS.reduce((a,b)=>d(a)<=d(b)?a:b)[0]+')';
+  }
+ }
+ return data;
+}
 export function stopGroups(data){
  const out={};
  for(const [id,s] of Object.entries(data.stops)){
