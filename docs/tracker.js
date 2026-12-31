@@ -137,7 +137,7 @@ export function createTracker({onMapFailed}){
     li.append(el('span','',(i===board?'Your stop · ':'')+name),el('time','',times[i]));return li}),el('div','listBus','5'));
    pinned.replaceChildren(el('span','','Your stop · '+names[board]),el('time','',times[board]));
   }
-  win.style.height=Math.min(220,(board+1)*ROW)+'px';
+  win.style.height=Math.min(176,(board+1)*ROW)+'px';
   slide();
  }
  function slide(){

@@ -1,8 +1,9 @@
 import {trackMotion} from './motion.js?v=50';
 import {active,londonParts,shiftDate,hhmm,stopGroups,groupDepartures,livePrediction,separateNamesakes} from './engine.js?v=50';
+import {stopIndex,stopFinder} from './stops.js?v=54';
 import {mergeReports,positionOnTrip} from './live.js?v=50';
-import {looseBetween,buildPath,pointAt,slice,project,scheduledDistance,lateness,stopsAway} from './road.js?v=50';
-import {createTracker} from './tracker.js?v=53';
+import {bearingAt,looseBetween,buildPath,pointAt,slice,project,scheduledDistance,lateness,stopsAway} from './road.js?v=50';
+import {createTracker} from './tracker.js?v=54';
 const $=id=>document.getElementById(id), show=(id,b)=>$(id).toggleAttribute('hidden',!b), text=(id,s)=>$(id).textContent=s;
 const btn=(id,b)=>{$(id).classList.toggle('active',b);$(id).setAttribute('aria-pressed',String(b))};
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
@@ -22,7 +23,7 @@ function planTime(){let [h,m]=time.split(':').map(Number);return h*3600+m*60}
 function dayLabel(d){return new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'})}
 function rowNode(row,prediction,indicateDate=false){
  const block=el('div','departure'),badge=el('span','mini5','5'),meta=el('div'),times=el('div','times');
- meta.append(el('strong','',row.headsign),el('small','',indicateDate?dayLabel(row.boardDate):data.stops[row.from].code+' · '+hhmm(row.arrival)+' at destination'));
+ meta.append(el('strong','',row.headsign),el('small','',indicateDate?dayLabel(row.boardDate):'Arrives '+hhmm(row.arrival)));
  times.append(el('strong','',hhmm(prediction?.time??row.departure)),el('small','',prediction?'Live estimate':'Scheduled'));
  block.append(badge,meta,times);return block;
 }
@@ -73,6 +74,7 @@ function renderSignal(next,now){
   const later=next.serviceDate!==today.date||next.trip.times[0][1]>today.seconds;
   label=(later?'Next scheduled bus · ':'No live fix for ')+hhmm(next.departure)+(next.serviceDate!==today.date?' · '+dayLabel(next.serviceDate):'');
  }else label='No scheduled bus in this view';
+ signal.hidden=!v&&!passed&&label.startsWith('Next scheduled');
  const detail=passed&&v&&now-stamp<=60000?notice.time+' bus appears to have passed.':'';
  const message=label+'|'+detail;
  if(signal.message===message)return;
@@ -147,11 +149,14 @@ function update(){
   const vehicle=reports.get(r);
   return {...r,boardDate:day,vehicle,pred:vehicle?livePrediction(r,[{...vehicle,journey:r.id}],n):null};
  }).filter(r=>notice?.trip!==tripKey(r)&&(r.vehicle||r.departure>=after)).sort((a,b)=>(a.pred?.time??a.departure)-(b.pred?.time??b.departure));
- let next=rows[0],futureDay=day;
+ // Follow a bus we can see, even if an earlier one has no GPS. Say so below.
+ let next=(!planning&&rows.find(r=>r.vehicle))||rows[0],futureDay=day;
+ const unseen=next?.vehicle&&rows[0]!==next?rows[0]:null;
  if(!next&&!planning&&valid){for(let i=1;i<=14;i++){let d=shiftDate(day,i);if(d.replaceAll('-','')>data.validUntil)break;let options=groupDepartures(data,from,to,d,0);if(options.length){futureDay=d;next={...options[0],boardDate:d};rows=options.map(r=>({...r,boardDate:d}));break}}}
  const live=!!next?.pred;
  const hero=$('countdown').closest('.hero');
  show('tracker',!planning);
+ hero.hidden=!planning&&!!next;
  const tracked=planning?null:next?.vehicle;
  motion=trackMotion(motion,tracked?tripKey(next)+'/'+busKey(tracked):'',tracked,+n);
  if(!planning)renderSignal(next,n);
@@ -165,16 +170,21 @@ function update(){
   const countdown=live&&!planning&&futureDay===day?Math.max(0,Math.ceil((next.pred.expected-Number(n))/60000)):null;
   text('countdown',countdown===null?hhmm(eta):countdown===0?'Estimated now':countdown+' min');
   text('arrivalLabel',(futureDay!==day?dayLabel(futureDay)+' · ':'')+(live?'Estimated at '+hhmm(eta):planning?'Scheduled departure':track?.late?'Scheduled · GPS suggests around '+hhmm(track.late.arrival):next.vehicle?'Scheduled time · live arrival unknown':'Scheduled time · arrival unconfirmed'));
-  text('departureMeta','Stop code: '+data.stops[next.from].code);
+  text('departureMeta',heading(next)?'Board on the '+heading(next)+' side':'');
   text('destinationMeta',next.headsign);
  }else{
-  text('countdown','No scheduled time');text('arrivalLabel',valid?'No departures in the selected timetable window':'Date is outside the available timetable');text('departureMeta','');text('destinationMeta','');
+  const ran=valid&&groupDepartures(data,from,to,day,0,true).length;
+  text('countdown',valid?'No buses':'No timetable');text('arrivalLabel',!valid?'Date is outside the available timetable':ran?'No later buses for this journey on '+dayLabel(day):routeRuns(day)?'This journey has no buses on '+dayLabel(day):'Route 5 does not run on '+dayLabel(day));text('departureMeta','');text('destinationMeta','');
  }
- const current=full&&valid?groupDepartures(data,from,to,day,0,true).map(r=>({...r,boardDate:day})):rows.slice(1,5);
+ const current=full&&valid?groupDepartures(data,from,to,day,0,true).map(r=>({...r,boardDate:day})):rows.filter(r=>!next||tripKey(r)!==tripKey(next)).slice(0,4);
  text('followingHeading',full?'Full timetable':futureDay!==day?'Following departures · '+dayLabel(futureDay):'Following buses');
  text('allBtn',full?'Show next buses':'Full timetable');
  $('departures').replaceChildren(...(current.length?current.map(r=>rowNode(r,r.pred,false)):[el('p','small','No further departures in this view.')]));
- if(!planning)renderTracker(next||today[0],track,n);
+ if(!planning)renderTracker(next||today[0],track,n,unseen,futureDay!==day?(groupDepartures(data,from,to,day,0,true).length?'No more buses today':'No buses today'):'');
+
+ renderNotice(from,to,day,valid,futureDay);
+ const side=next||today[0]?heading(next||today[0]):'';
+ text('pickWhen',[planning?dayLabel(date)+' from '+time:'',side?(planning?side:'Board on the '+side+' side'):''].filter(Boolean).join(' · '));
  renderSaved();
 }
 const busKey=v=>String(v.vehicleId||v.journey||v.journeyCode||'');
@@ -182,6 +192,20 @@ const busKey=v=>String(v.vehicleId||v.journey||v.journeyCode||'');
 function pathFor(trip){
  if(!paths.has(trip.id))paths.set(trip.id,buildPath(data,road,trip));
  return paths.get(trip.id);
+}
+// Which way the bus is facing at the boarding stop, where the road is known.
+function heading(row){
+ const path=pathFor(row.trip),s=path.stopS[boardIndex(row)];
+ return looseBetween(path,s+1,s+60)?'':['northbound','eastbound','southbound','westbound'][Math.round(bearingAt(path,s+20,40)/90)%4];
+}
+const routeRuns=d=>data.trips.some(t=>active(data,t.service,d));
+// Warn the day before a day with no buses, when it can still change plans.
+function renderNotice(from,to,day,valid,futureDay){
+ const next=shiftDate(day,1),inside=d=>d.replaceAll('-','')<=data.validUntil,none=d=>!groupDepartures(data,from,to,d,0,true).length;
+ const show1=!planning&&valid&&futureDay===day&&inside(next)&&none(next);
+ show('serviceNotice',show1);if(!show1)return;
+ let back='';for(let i=2;i<=10;i++){const d=shiftDate(day,i);if(!inside(d))break;if(!none(d)){back=d;break}}
+ text('serviceNotice','No buses tomorrow, '+dayLabel(next)+'.'+(back?' They run again on '+dayLabel(back)+'.':''));
 }
 const boardIndex=row=>Math.max(0,row.trip.times.findIndex(([id])=>id===row.from));
 // Place the newest real report on this trip's road.
@@ -195,13 +219,15 @@ function readTrack(row,now){
   late:row.pred?null:lateness(path,row.trip,hit.s,hit.off,seconds,board)};
 }
 const distanceLabel=(m,loose)=>(loose?'About ':'')+(m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km')+' by road';
-function renderTracker(row,track,now){
+function renderTracker(row,track,now,unseen,ended){
  drawMap(row,track);
  show('trackSheet',!!row);
  if(!row){show('routeMap',true);show('trackMap',false);return}
  const path=pathFor(row.trip),board=boardIndex(row),stops=row.trip.times.map(([id])=>data.stops[id]);
  const end=Math.max(board+1,row.trip.times.findIndex(([id],i)=>i>board&&id===row.to));
  const due=(row.boardDate&&row.boardDate!==londonParts(now).date?dayLabel(row.boardDate)+' ':'')+hhmm(row.departure);
+ show('trackNotice',!!unseen);
+ if(unseen)text('trackNotice','Showing the '+hhmm(row.departure)+'. The '+hhmm(unseen.departure)+' is due first but has no GPS yet.');
  if(track){
   text('trackAway',board===0||track.metres<40?'At your stop':track.count===1?'Your stop is next':track.count+' stops away');
   text('trackDue','Timetabled '+due);
@@ -210,8 +236,8 @@ function renderTracker(row,track,now){
   text('trackAge','GPS '+Math.max(0,Math.floor((now-track.time)/1000))+' seconds old');
   text('trackDistance',board===0?'':distanceLabel(track.metres,looseBetween(path,track.s,path.stopS[board])));
  }else{
-  text('trackAway','No live bus yet');text('trackDue','Timetabled '+due);text('trackLate','');text('trackEta','');
-  text('trackAge',liveState==='No current reports'?feedSummary:liveState);text('trackDistance','');
+  text('trackAway',ended||'No live bus yet');text('trackDue',(ended?'Next ':'Timetabled ')+due);text('trackLate','');text('trackEta','');
+  text('trackAge',ended?'':liveState==='No current reports'?feedSummary:liveState);text('trackDistance','');
  }
  $('trackAge').classList.toggle('on',!!track&&now-track.time<=60000);
  tracker??=createTracker({onMapFailed:()=>show('routeMap',true)});
@@ -237,15 +263,23 @@ function drawMap(row,track){
  make('text',{x:sx>200?sx-16:sx+16,y:sy+5,'text-anchor':sx>200?'end':'start',fill:'currentColor','font-size':14,'font-weight':700}).textContent='Your stop';
  if(track){const [x,y]=xy([track.lat,track.lon]);make('rect',{x:x-15,y:y-15,width:30,height:30,rx:9,fill:'#174b3e',stroke:'#fff','stroke-width':2});make('text',{x,y:y+6,'text-anchor':'middle',fill:'#fff','font-size':17,'font-weight':800}).textContent='5'}
 }
+let finders=null,index=null;
 function fillSetup(){
- const opts=Object.keys(stopGroups(data)).sort((a,b)=>a.localeCompare(b));for(const id of ['homeSelect','dest1Select','dest2Select']){
-  const select=$(id);select.replaceChildren(new Option(id==='dest2Select'?'None — optional':'Select a stop',''),...opts.map(s=>new Option(s,s)));
- }
- $('homeSelect').value=settings.home||'';$('dest1Select').value=settings.destinations?.[0]||'';$('dest2Select').value=settings.destinations?.[1]||'';
- show('setup',true);show('app',false);
+ index??=stopIndex(data,stopGroups(data));
+ finders??=Object.fromEntries(['home','dest1','dest2'].map(id=>[id,stopFinder($(id+'Input'),$(id+'List'),$(id+'Hint'),()=>index)]));
+ finders.home.value=settings.home||'';finders.dest1.value=settings.destinations?.[0]||'';finders.dest2.value=settings.destinations?.[1]||'';
+ text('setupError','');show('setup',true);show('app',false);
 }
-$('setupForm').onsubmit=e=>{e.preventDefault();const home=$('homeSelect').value,d1=$('dest1Select').value,d2=$('dest2Select').value;if(home===d1||home===d2||d1===d2){alert('Please select distinct stops.');return}settings.home=home;settings.destinations=[d1,...(d2?[d2]:[])];destIdx=0;settings.lastDest=0;save();show('setup',false);show('app',true);update()};
-function renderSaved(){const saveRows=settings.saved||[];show('savedSection',saveRows.length>0);$('saved').replaceChildren(...saveRows.map((s,i)=>{const r=el('div','savedRow'),body=el('div'),open=el('button','',s.time),del=el('button','','Remove');body.append(open,el('small','small',s.from+' → '+s.to+' · '+dayLabel(s.date)));open.onclick=()=>{const idx=settings.destinations.indexOf(s.from===settings.home?s.to:s.from);if(idx<0){alert('This saved journey no longer matches your favourite stops.');return}destIdx=idx;reverse=s.to===settings.home;planning=true;date=s.date;time=s.time;$('dateInput').value=date;$('timeInput').value=time;update()};del.onclick=()=>{settings.saved.splice(i,1);save();renderSaved()};r.append(body,del);return r}))}
+$('setupForm').onsubmit=e=>{
+ e.preventDefault();
+ const home=finders.home.value,d1=finders.dest1.value,d2=finders.dest2.value;
+ const problem=!home?'Choose your usual boarding stop from the list.':!d1?'Choose your first destination from the list.':finders.dest2.unfinished?'Choose destination two from the list, or clear it.':home===d1||home===d2||d1===d2?'Choose a different stop for each box.':'';
+ text('setupError',problem);if(problem)return;
+ settings.home=home;settings.destinations=[d1,...(d2?[d2]:[])];destIdx=0;settings.lastDest=0;save();show('setup',false);show('app',true);update();scrollTo(0,0);
+};
+function picker(open){show('pickBody',open);$('pickToggle').setAttribute('aria-expanded',String(open));text('pickWord',open?'Done':'Change')}
+$('pickToggle').onclick=()=>picker($('pickBody').hidden);
+function renderSaved(){const saveRows=settings.saved||[];show('savedSection',saveRows.length>0);$('saved').replaceChildren(...saveRows.map((s,i)=>{const r=el('div','savedRow'),body=el('div'),open=el('button','',s.time),del=el('button','','Remove');body.append(open,el('small','small',s.from+' → '+s.to+' · '+dayLabel(s.date)));open.onclick=()=>{const idx=settings.destinations.indexOf(s.from===settings.home?s.to:s.from);if(idx<0){alert('This saved journey no longer matches your favourite stops.');return}destIdx=idx;reverse=s.to===settings.home;planning=true;picker(true);date=s.date;time=s.time;$('dateInput').value=date;$('timeInput').value=time;update()};del.onclick=()=>{settings.saved.splice(i,1);save();renderSaved()};r.append(body,del);return r}))}
 $('saveBtn').onclick=()=>{const [from,to]=pair();if(!date||!time)return;const s={from,to,date,time};settings.saved??=[];if(!settings.saved.some(a=>JSON.stringify(a)===JSON.stringify(s)))settings.saved.push(s);save();renderSaved()};
 function direction(b){reverse=b;full=false;update()}
 $('outBtn').onclick=()=>direction(false);$('backBtn').onclick=()=>direction(true);$('swapBtn').onclick=()=>direction(!reverse);

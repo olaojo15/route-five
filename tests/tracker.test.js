@@ -87,3 +87,16 @@ test('namesakes still give departures from the right town',()=>{
   assert.ok(r.length>5&&r.every(x=>Math.abs(d.stops[x.from].lat-lat)<.01));
  }
 });
+
+import {stopIndex,searchStops} from '../docs/stops.js';
+const index=stopIndex(d,stopGroups(d)),top=q=>searchStops(index,q)[0]?.name;
+test('landmarks and villages lead to the right stop',()=>{
+ for(const [q,name] of [['cranbrook grammar','Cranbrook School'],['Cornwallis','Linton Corner'],['invicta grammar',"Invicta Girls' Grammar School"],['staplehurst station','Station Approach'],['windmill','Cranbrook School'],['maidstone east','King Street'],['sheals',"Sheal's Crescent"],['linton corner','Linton Corner']])assert.equal(top(q),name,q);
+ assert.equal(index.find(s=>s.name==='Cranbrook Road').town,'Staplehurst');
+ assert.deepEqual(searchStops(index,'zzz'),[]);
+ assert.equal(searchStops(index,'').length,index.length);
+});
+test('every landmark names a stop on the route',()=>{
+ const found=index.reduce((n,s)=>n+s.marks.filter(m=>m.first).length,0);
+ assert.equal(found,12);
+});
