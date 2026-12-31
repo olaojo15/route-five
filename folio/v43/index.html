@@ -1,0 +1,148 @@
+<!doctype html><html lang="en-GB"><head><script>
+// Portfolio capture only: the same simulated bus on the same road for every version.
+localStorage.setItem('route-five-settings-v1',JSON.stringify({home:'The Wheatsheaf',destinations:['Chequers Bus Station'],theme:new URLSearchParams(location.search).get('theme')||'light'}));
+const real=fetch,RealDate=Date,T0=RealDate.parse('2027-01-04T11:29:00Z'),shiftBy=T0-RealDate.now();
+Date=class extends RealDate{constructor(...a){a.length?super(...a):super(RealDate.now()+shiftBy)}static now(){return RealDate.now()+shiftBy}};
+const road=real('../v50/road.json').then(r=>r.json()),tt=real('../v50/data.json').then(r=>r.json());
+window.fetch=async(u,o)=>{if(!String(u).includes('/vehicles'))return real(u,o);
+ const {legs}=await road,d=await tt,S=d.stops,trip=d.trips.find(t=>/Chequers/.test(t.headsign)&&t.times.length===47&&t.times[0][1]===38100),pts=[];
+ for(let i=1;i<47;i++){const a=trip.times[i-1][0],b=trip.times[i][0];pts.push(...(legs[a+'>'+b]||[[S[a].lat,S[a].lon],[S[b].lat,S[b].lon]]))}
+ const D=(p,q)=>Math.hypot((p[0]-q[0])*111200,(p[1]-q[1])*70000),s=S[trip.times[32][0]];
+ let i=pts.reduce((m,p,j)=>D(p,[s.lat,s.lon])<D(pts[m],[s.lat,s.lon])?j:m,0),left=Math.min(150,5*Math.max(0,Date.now()-T0)/1000);
+ while(i<pts.length-2&&left>D(pts[i],pts[i+1])){left-=D(pts[i],pts[i+1]);i++}
+ const f=left/(D(pts[i],pts[i+1])||1),p=[0,1].map(k=>pts[i][k]+(pts[i+1][k]-pts[i][k])*f);
+ return new Response(JSON.stringify({vehicles:[{lat:p[0],lon:p[1],recordedAt:new Date(Date.now()-12000).toISOString(),journey:'x',vehicleId:'demo',destination:'Chequers_Bus_Station',originAimedDepartureTime:'2027-01-04T10:35:00Z',calls:[]}]}))};
+</script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102e29"><title>Route Five</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css?v=43"><style>@media(max-width:410px){header .brand{gap:6px}header p{font-size:11px}header h1{font-size:19px}}@media(max-width:355px){header .brand .route-logo{display:none}}</style></head>
+<body><main class="shell">
+<header><div class="brand"><div class="route-logo">5</div><div><h1>Route Five</h1><p>Maidstone — Hawkhurst</p></div></div><div style="display:flex;align-items:center;gap:7px"><button type="button" id="homeRefresh" class="textBtn" style="min-height:44px;white-space:nowrap">↻ Refresh</button><button class="icon" id="settingsBtn" aria-label="Settings">⚙</button></div></header>
+<details class="panel" id="pilot" hidden>
+<summary style="cursor:pointer;font-weight:700">Route 7 · Watch a live bus</summary>
+<p class="small">Temporary trial until Tuesday · Checks every 30 seconds. The marker moves when a fresh position arrives.</p>
+<select id="pick7" aria-label="Choose a Route 7 bus" hidden></select>
+<p id="status7" role="status">Looking for buses…</p>
+<div id="map7" style="height:min(45vh,380px);border-radius:14px;isolation:isolate" hidden></div>
+<button class="secondary" id="focus7" hidden>Centre on bus</button>
+</details>
+<section id="setup" class="panel" hidden><h2>Make it yours</h2><p>Choose a regular boarding stop and up to two destinations. Stops in both directions are selected automatically according to your journey.</p><form id="setupForm"><label>Usual boarding stop<select id="homeSelect" required></select></label><label>Destination one<select id="dest1Select" required></select></label><label>Destination two (optional)<select id="dest2Select"></select></label><p class="small">These preferences stay on this device. No account, location tracking or cloud sync.</p><button class="primary" type="submit">Save journeys</button></form></section>
+<div id="app" hidden>
+<div class="seg" id="destTabs" aria-label="Destinations"></div><div class="seg direction" aria-label="Journey direction"><button id="outBtn">Outward</button><button id="backBtn">Return</button></div>
+<section class="journey"><div class="station"><span class="dot"></span><div><small>FROM</small><strong id="from"></strong></div></div><div class="station"><span class="dot end"></span><div><small>TO</small><strong id="to"></strong></div></div><button class="icon swap" id="swapBtn" aria-label="Reverse journey">⇅</button></section>
+<div class="seg" aria-label="Time selection"><button id="nowBtn">Now</button><button id="planBtn">Plan ahead</button></div>
+<div id="planFields" class="panel plan" hidden><div class="two"><label>Date<input type="date" id="dateInput"></label><label>Time<input type="time" id="timeInput"></label></div><button id="saveBtn" class="secondary">Save preferred time</button></div>
+<section class="hero" aria-live="polite"><div class="heroTop"><span id="statusTag" class="pill">TIMETABLE</span><button class="refresh" id="refreshBtn" aria-label="Refresh bus information">↻</button></div><p class="eyebrow">NEXT BUS</p><div id="countdown" class="countdown">—</div><p id="arrivalLabel" class="arrival">Loading timetable</p><div class="heroBottom"><span id="departureMeta"></span><span id="destinationMeta"></span></div></section>
+<section class="panel listPanel"><div class="sectionHead"><h2 id="followingHeading">Following buses</h2><button id="allBtn" class="textBtn">Full timetable</button></div><div id="departures"></div></section>
+<section class="panel mapPanel"><div class="sectionHead"><h2>Route map</h2><span id="mapStatus" role="status" class="subtle">No live feed</span></div><div id="streetMap" aria-label="Street map of bus locations" hidden></div><svg id="routeMap" viewBox="0 0 350 430" aria-label="Route map with approximate stop and vehicle positions" role="img"></svg><p class="small">Blue dots show previous GPS reports. The schematic route and stop positions are approximate.</p><div id="vehicleList"></div></section>
+<section id="savedSection" class="panel" hidden><div class="sectionHead"><h2>Saved times</h2></div><div id="saved"></div></section>
+<section class="panel alerts"><h2>Service updates</h2><p>Check Arriva's official service notices before travelling, especially during diversions or school holidays.</p><a href="https://www.arrivabus.co.uk/services/AKS_MD_5" target="_blank" rel="noopener">Arriva Route 5 updates ↗</a></section>
+</div><section class="panel" id="error" hidden role="alert"></section>
+<footer><p>Route Five · v4.3</p><span id="feedInfo">Timetable loading</span><p>Source: Department for Transport Bus Open Data Service, OGL v3. Live locations and estimated times may be incomplete; arrive before the advertised departure.</p></footer>
+</main>
+<dialog id="settings"><form method="dialog"><div class="sectionHead"><h2>Settings</h2><button class="icon" aria-label="Close settings">×</button></div></form><button type="button" id="reloadApp" class="secondary">Refresh app · v4.3</button><label>Appearance<select id="themeSelect"><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select></label><button class="secondary" id="editJourneys">Edit favourite stops</button><details><summary>Live data connection</summary><p class="small">Route Five checks for live positions every 30 seconds while open. To reconnect, use https://route-five.olaojo15.workers.dev. Never enter an API key here.</p><label>Backend URL<input id="backendInput" type="url" placeholder="https://route-five.olaojo15.workers.dev"></label><button id="backendSave" class="primary">Connect</button><button id="backendClear" class="textBtn">Disconnect live feed</button></details><p class="small">To install on iPhone: open in Safari, Share, Add to Home Screen.</p></dialog>
+<script src="vendor/leaflet.js"></script><script type="module" src="app.js?v=20261230-43"></script><script type="module">
+function rememberDirection(){
+ try{sessionStorage.setItem('r5-refresh-dir',document.querySelector('#backBtn').getAttribute('aria-pressed')==='true'?'return':'out')}catch{}
+}
+function refreshRoute(){
+ rememberDirection();
+ const button=document.querySelector('#homeRefresh');
+ button.disabled=true;
+ button.textContent='Updating…';
+ const target=new URL('index.html',location.href);
+ target.searchParams.set('refresh',Date.now());
+ location.replace(target.href);
+}
+document.querySelector('#homeRefresh').onclick=refreshRoute;
+document.querySelector('#reloadApp').onclick=refreshRoute;
+if(false){
+ let controlled=!!navigator.serviceWorker.controller;
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  if(controlled&&!document.querySelector('dialog[open]')&&document.querySelector('#setup').hidden){rememberDirection();location.reload()}
+  controlled=true;
+ });
+ let checked=0;
+ function checkApp(){
+  if(document.hidden||Date.now()-checked<60000)return;
+  checked=Date.now();
+  navigator.serviceWorker.getRegistration().then(r=>r?.update()).catch(()=>{});
+ }
+ document.addEventListener('visibilitychange',checkApp);
+ window.addEventListener('pageshow',checkApp);
+}
+const panel=document.querySelector('#pilot'),pick=document.querySelector('#pick7'),status=document.querySelector('#status7'),box=document.querySelector('#map7'),focus=document.querySelector('#focus7');
+const end=Date.parse('2026-12-29T00:00:00Z');
+let map,marker,buses=[],chosen='',last,following=true,seq=0,timer,watch;
+function clearMap(){
+ marker?.remove(); marker=null; last=null; box.hidden=focus.hidden=true;
+}
+function draw(){
+ const bus=buses.find(v=>v.vehicleId===chosen);
+ if(!bus)return;
+ const pos=[bus.lat,bus.lon],time=new Date(bus.recordedAt).toLocaleTimeString('en-GB',{timeZone:'Europe/London'});
+ let note='Reported '+time;
+ if(last && last.vehicleId===chosen && Date.parse(bus.recordedAt)>Date.parse(last.recordedAt)){
+  const m=Math.round(L.latLng(last.lat,last.lon).distanceTo(pos));
+  note+=m?' · '+m+' m from previous position':' · Same position';
+ }
+ status.textContent=note;
+ box.hidden=focus.hidden=false;
+ if(!map){
+  map=L.map(box,{scrollWheelZoom:false}).setView(pos,15);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+  map.on('dragstart',()=>following=false);
+ }
+ map.invalidateSize();
+ if(!marker||last?.vehicleId!==chosen){
+  marker?.remove();following=true;map.setView(pos,15,{animate:false});
+  marker=L.marker(pos,{title:'Bus '+chosen,icon:L.divIcon({html:'<span>7</span>',className:'route-bus-icon',iconSize:[32,32],iconAnchor:[16,16]})}).addTo(map);
+ }else{
+  marker.setLatLng(pos);
+  if(following)map.panInside(pos,{padding:[65,65]});
+ }
+ last=bus;
+}
+function empty(message){
+ clearMap();pick.hidden=true;pick.replaceChildren();buses=[];status.textContent=message;
+}
+function allowed(){
+ try{return (JSON.parse(localStorage.getItem('route-five-settings-v1'))?.backend??'https://route-five.olaojo15.workers.dev')==='https://route-five.olaojo15.workers.dev'}catch{return false}
+}
+function fresh(v){const age=Date.now()-Date.parse(v.recordedAt);return age>=-30000&&age<120000}
+async function refresh(){
+ if(!panel.open||document.hidden||Date.now()>=end)return;
+ const n=++seq;
+ if(!allowed())return empty('Connect the standard Route Five feed in Settings to try Route 7.');
+ try{
+  const r=await fetch('https://route-five.olaojo15.workers.dev/pilot',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  if(n!==seq||!allowed())return;
+  buses=data.vehicles.filter(v=>v.line==='7'&&fresh(v)&&v.vehicleId&&Number.isFinite(v.lat)&&Number.isFinite(v.lon)).sort((a,b)=>Date.parse(b.recordedAt)-Date.parse(a.recordedAt));
+  if(!buses.length)return empty('No recent Route 7 reports. Checking again shortly.');
+  const lost=chosen&&!buses.some(v=>v.vehicleId===chosen);
+  if(!chosen||lost)chosen=buses[0].vehicleId;
+  pick.replaceChildren(...buses.map(v=>new Option('Bus '+v.vehicleId+' · '+(v.destination||'Route 7').replaceAll('_',' '),v.vehicleId)));
+  pick.value=chosen;pick.hidden=false;draw();
+  if(lost)status.textContent='Previous bus lost · Now following '+chosen+' · '+status.textContent;
+ }catch{if(seq===n)empty('Live map unavailable. Retrying shortly.')}
+}
+pick.onchange=()=>{chosen=pick.value;if(!fresh(buses.find(v=>v.vehicleId===chosen))){empty("Refreshing…");refresh();return}draw()};
+focus.onclick=()=>{following=true;map.panTo(marker.getLatLng())};
+function sync(){
+ clearInterval(timer);clearInterval(watch);seq++;
+ panel.hidden=Date.now()>=end;
+ if(panel.hidden||!panel.open||document.hidden){empty('Looking for buses…');return}
+ refresh();timer=setInterval(refresh,30000);
+ watch=setInterval(()=>{
+  if(Date.now()>=end)return sync();
+  if(!allowed())return empty('Live feed disconnected.');
+  if(last&&!fresh(last))empty('Waiting for a fresh report…');
+ },5000);
+}
+if(Date.now()<end)setTimeout(sync,end-Date.now()+100);
+panel.ontoggle=sync;document.addEventListener('visibilitychange',sync);
+document.querySelector('#backendClear').addEventListener('click',sync);
+document.querySelector('#backendSave').addEventListener('click',sync);
+if(location.hash==='#pilot'&&Date.now()<end)panel.open=true;
+else sync();
+</script></body></html>
+

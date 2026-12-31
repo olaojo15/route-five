@@ -1,0 +1,1 @@
+{"name":"Route Five","short_name":"Route 5","description":"Personal timetable and live position viewer for Arriva Route 5","start_url":"./","scope":"./","display":"standalone","background_color":"#f5f4ef","theme_color":"#173f35","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
