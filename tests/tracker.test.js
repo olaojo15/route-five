@@ -35,7 +35,7 @@ test('a failed or empty update keeps a recent bus but never an expired one',()=>
 test('path distances rise through every stop',()=>{
  assert.equal(path.stopS.length,trip.times.length);
  assert.ok(path.stopS.every((x,i)=>!i||x>path.stopS[i-1]));
- assert.ok(path.approximate);
+ assert.ok(path.loose.every(Boolean));
  const s=d.stops[trip.times[20][0]],hit=project(path,s.lat,s.lon);
  assert.ok(Math.abs(hit.s-path.stopS[20])<2&&hit.off<2);
  assert.ok(slice(path,100,900).length>=2);assert.deepEqual(slice(path,900,100),[]);
@@ -43,7 +43,7 @@ test('path distances rise through every stop',()=>{
 test('road legs bend the path and keep their bearing',()=>{
  const data={stops:{a:{lat:51,lon:.5},b:{lat:51.01,lon:.5}}},t={times:[['a',0,0],['b',300,300]]};
  const p=buildPath(data,{legs:{'a>b':[[51,.5],[51,.51],[51.01,.51],[51.01,.5]]}},t);
- assert.equal(p.approximate,false);assert.ok(p.length>2400);
+ assert.deepEqual(p.loose,[false]);assert.ok(p.length>2400);
  assert.ok(Math.abs(bearingAt(p,300)-90)<1);assert.ok(Math.abs(pointAt(p,p.length)[1]-.5)<1e-9);
 });
 test('lateness compares a report with the timetable and rounds to be safe',()=>{
@@ -71,7 +71,10 @@ test('replay moves forward between real reports and never beyond the newest',()=
  assert.equal(shownAt(aim(r,'other',50,60000,95000),95000),50,'another journey starts afresh');
  assert.equal(shownAt(aim(r,'k',2000,200000,200000),200000),2000,'a long gap is not replayed');
 });
-test('published road shapes, when present, stay close to their stops',()=>{
+test('published road shapes cover the route and stay close to their stops',()=>{
+ const real=buildPath(d,road,trip);
+ assert.ok(real.loose.filter(Boolean).length<=6,'too many legs without a road shape');
+ assert.ok(real.length/path.length<1.25);
  for(const [key,line] of Object.entries(road.legs)){
   const [a,b]=key.split('>').map(id=>d.stops[id]);
   if(!a||!b)continue;

@@ -1,6 +1,6 @@
 // The satnav view and the sliding stop list. Positions come from real reports;
 // movement is a replay of the road between the last two of them.
-import {pointAt,bearingAt,slice,aim,shownAt,settled} from './road.js?v=50';
+import {looseBetween,pointAt,bearingAt,slice,aim,shownAt,settled} from './road.js?v=50';
 const STYLE={light:'https://tiles.openfreemap.org/styles/liberty',dark:'https://tiles.openfreemap.org/styles/dark'};
 const ROW=44,$=id=>document.getElementById(id);
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
@@ -113,7 +113,7 @@ export function createTracker({onMapFailed}){
    const {path,board,end}=state,from=p?p.s:path.stopS[board],pts=slice(path,from,p?path.stopS[board]:path.stopS[end]);
    const b=new maplibregl.LngLatBounds();for(const [a,o] of pts.length?pts:[pointAt(path,from)])b.extend([o,a]);if(p)b.extend([p.lon,p.lat]);
    map.setPadding({top:0,bottom:0,left:0,right:0});
-   map.fitBounds(b,{padding:{top:75,bottom:45,left:60,right:60},maxZoom:16,pitch:0,bearing:0,animate:false});
+   map.fitBounds(b,{padding:{top:115,bottom:45,left:60,right:60},maxZoom:16,pitch:0,bearing:0,animate:false});
   }
   if(p){
    if(!pin){pin=new maplibregl.Marker({element:el('div','busPin','5'),anchor:'bottom',offset:[0,-52]}).setLngLat([p.lon,p.lat]).addTo(map)}
@@ -171,7 +171,7 @@ export function createTracker({onMapFailed}){
     const f=next.fix,now=Date.now(),before=replay,old=before&&!changed?pose():null;
     replay=aim(changed?null:replay,next.key+f.bus,f.s,f.time,now);
     if(replay!==before){
-     const [lat,lon]=pointAt(next.path,replay.to),loose=next.path.approximate||f.off>60,b=loose?[f.lat-lat,f.lon-lon]:[0,0];
+     const [lat,lon]=pointAt(next.path,replay.to),loose=looseBetween(next.path,replay.to)||f.off>60,b=loose?[f.lat-lat,f.lon-lon]:[0,0];
      let a=b;if(old&&replay.duration){const [y,x]=pointAt(next.path,replay.from);a=[old.lat-y,old.lon-x]}
      shift={a,b};
      if(still())replay.duration=0;

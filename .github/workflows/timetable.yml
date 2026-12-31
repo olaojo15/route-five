@@ -28,13 +28,16 @@ jobs:
         if: github.event_name != 'push'
         run: python3 scripts/build_timetable.py --output docs/data.json
       - name: Verify timetable
-        run: node --test tests/engine.test.js tests/tracker.test.js
+        run: node --test tests/engine.test.js
+      - name: Verify tracker
+        if: github.event_name == 'push'
+        run: node --test tests/tracker.test.js
       - name: Commit verified public data
         if: github.event_name != 'push'
         run: |
           git config user.name 'route-five-bot'
           git config user.email 'actions@users.noreply.github.com'
-          git add docs/data.json docs/road.json
+          git add docs/data.json
           if ! git diff --cached --quiet; then
             git commit -m 'Refresh BODS timetable'
             git push

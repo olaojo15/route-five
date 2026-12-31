@@ -4,9 +4,9 @@ const LAT=111200,LON=70000;
 const metres=(a,b)=>Math.hypot((a[0]-b[0])*LAT,(a[1]-b[1])*LON);
 
 // road.legs is keyed "fromStop>toStop" with [lat,lon] points. A missing leg
-// falls back to a straight line and is marked approximate.
+// falls back to a straight line and is marked loose.
 export function buildPath(data,road,trip){
- const pts=[],cum=[],stopS=[];let approximate=false;
+ const pts=[],cum=[],stopS=[],loose=[];
  const push=p=>{
   const last=pts.at(-1);
   if(last&&metres(last,p)<0.5)return;
@@ -17,13 +17,15 @@ export function buildPath(data,road,trip){
   if(!i)return;
   const from=trip.times[i-1][0],leg=road?.legs?.[from+'>'+id];
   const line=leg?.length>1?leg:[at(from),at(id)];
-  if(line!==leg)approximate=true;
+  loose.push(line!==leg);
   if(i===1){push(line[0]);stopS.push(0)}
   line.forEach(push);
   stopS.push(cum.at(-1));
  });
- return {pts,cum,stopS,length:cum.at(-1)||0,approximate};
+ return {pts,cum,stopS,length:cum.at(-1)||0,loose};
 }
+// Is any stretch between two points drawn straight for want of a road shape?
+export const looseBetween=(path,a,b=a)=>path.loose.some((x,i)=>x&&path.stopS[i]<=b&&path.stopS[i+1]>=a);
 export function pointAt(path,s){
  const {pts,cum}=path;s=Math.max(0,Math.min(path.length,s));
  let lo=0,hi=cum.length-1;

@@ -1,7 +1,7 @@
 import {trackMotion} from './motion.js?v=50';
 import {active,londonParts,shiftDate,hhmm,stopGroups,groupDepartures,livePrediction,separateNamesakes} from './engine.js?v=50';
 import {mergeReports,positionOnTrip} from './live.js?v=50';
-import {buildPath,pointAt,slice,project,scheduledDistance,lateness,stopsAway} from './road.js?v=50';
+import {looseBetween,buildPath,pointAt,slice,project,scheduledDistance,lateness,stopsAway} from './road.js?v=50';
 import {createTracker} from './tracker.js?v=50';
 const $=id=>document.getElementById(id), show=(id,b)=>$(id).toggleAttribute('hidden',!b), text=(id,s)=>$(id).textContent=s;
 const btn=(id,b)=>{$(id).classList.toggle('active',b);$(id).setAttribute('aria-pressed',String(b))};
@@ -194,7 +194,7 @@ function readTrack(row,now){
  return {path,board,...hit,...stopsAway(path,hit.s,board),bus:busKey(v),lat:v.lat,lon:v.lon,time:Date.parse(v.recordedAt),
   late:row.pred?null:lateness(path,row.trip,hit.s,hit.off,seconds,board)};
 }
-const distanceLabel=(m,path)=>(path.approximate?'About ':'')+(m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km')+(path.approximate?' away':' by road');
+const distanceLabel=(m,loose)=>(loose?'About ':'')+(m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km')+' by road';
 function renderTracker(row,track,now){
  drawMap(row,track);
  show('trackSheet',!!row);
@@ -208,7 +208,7 @@ function renderTracker(row,track,now){
   text('trackLate',row.pred?'Expected '+hhmm(row.pred.time):track.late?track.late.label:'');
   text('trackEta',track.late&&Math.abs(track.late.minutes)>=2?'Likely around '+hhmm(track.late.arrival):'');
   text('trackAge','GPS '+Math.max(0,Math.floor((now-track.time)/1000))+' seconds old');
-  text('trackDistance',board===0?'':distanceLabel(track.metres,path));
+  text('trackDistance',board===0?'':distanceLabel(track.metres,looseBetween(path,track.s,path.stopS[board])));
  }else{
   text('trackAway','No live bus yet');text('trackDue','Timetabled '+due);text('trackLate','');text('trackEta','');
   text('trackAge',liveState==='No current reports'?feedSummary:liveState);text('trackDistance','');
