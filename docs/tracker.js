@@ -73,7 +73,7 @@ export function createTracker({onMapFailed}){
   if(map||failed)return;
   try{
    theme=state.dark?'dark':'light';
-   map=new maplibregl.Map({container:'trackMap',style:STYLE[theme],center:[.525,51.16],zoom:11,maxZoom:18.5,minZoom:8,maxPitch:70,cooperativeGestures:true,attributionControl:{compact:true},fadeDuration:0});
+   map=new maplibregl.Map({container:'trackMap',style:STYLE[theme],center:[.525,51.16],zoom:11,maxZoom:18.5,minZoom:8,maxPitch:70,scrollZoom:false,attributionControl:{compact:true},fadeDuration:0});
    const limit=setTimeout(()=>{if(!ready)fail('timed out')},15000);
    map.on('style.load',()=>{clearTimeout(limit);ready=true;layers();view='';paint(true);tick()});
    map.on('error',e=>{if(!ready&&!map.style?._loaded)fail(e.error?.message)});
