@@ -1,4 +1,4 @@
-const CACHE='route-five-v5.0';
+const CACHE='route-five-v5.1';
 const files=['./','./index.html','./style.css?v=50','./app.js?v=20261231-50','./tracker.js?v=50','./road.js?v=50','./live.js?v=50','./motion.js?v=50','./engine.js?v=50','./data.json','./road.json','./vendor/maplibre-gl.js','./vendor/maplibre-gl.css','./icon.png','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
