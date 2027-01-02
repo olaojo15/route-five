@@ -1,5 +1,5 @@
-const CACHE='route-five-v5.5';
-const files=['./','./index.html','./style.css?v=55','./app.js?v=20270102-55','./tracker.js?v=55','./stops.js?v=54','./road.js?v=50','./live.js?v=50','./motion.js?v=50','./engine.js?v=50','./data.json','./road.json','./vendor/maplibre-gl.js','./vendor/maplibre-gl.css','./icon.png','./manifest.webmanifest'];
+const CACHE='route-five-v5.6';
+const files=['./','./index.html','./style.css?v=56','./app.js?v=20270102-56','./tracker.js?v=56','./stops.js?v=54','./road.js?v=56','./live.js?v=50','./motion.js?v=50','./engine.js?v=56','./data.json','./road.json','./vendor/maplibre-gl.js','./vendor/maplibre-gl.css','./icon.png','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  await cache.addAll(files.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})));

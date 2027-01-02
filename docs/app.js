@@ -1,9 +1,9 @@
 import {trackMotion} from './motion.js?v=50';
-import {active,londonParts,shiftDate,hhmm,stopGroups,groupDepartures,livePrediction,separateNamesakes} from './engine.js?v=50';
+import {active,londonParts,shiftDate,hhmm,stopGroups,groupDepartures,livePrediction,separateNamesakes} from './engine.js?v=56';
 import {stopIndex,stopFinder} from './stops.js?v=54';
 import {mergeReports,positionOnTrip} from './live.js?v=50';
-import {bearingAt,looseBetween,buildPath,pointAt,slice,project,scheduledDistance,lateness,stopsAway} from './road.js?v=50';
-import {createTracker} from './tracker.js?v=55';
+import {estimateTimes,bearingAt,looseBetween,buildPath,pointAt,slice,project,scheduledDistance,lateness,stopsAway} from './road.js?v=56';
+import {createTracker} from './tracker.js?v=56';
 const $=id=>document.getElementById(id), show=(id,b)=>$(id).toggleAttribute('hidden',!b), text=(id,s)=>$(id).textContent=s;
 const btn=(id,b)=>{$(id).classList.toggle('active',b);$(id).setAttribute('aria-pressed',String(b))};
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
@@ -23,13 +23,33 @@ function planTime(){let [h,m]=time.split(':').map(Number);return h*3600+m*60}
 function dayLabel(d){return new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{timeZone:'Europe/London',weekday:'short',day:'numeric',month:'short'})}
 function rowNode(row,prediction,indicateDate=false){
  const block=el('div','departure'),badge=el('span','mini5','5'),meta=el('div'),times=el('div','times');
- meta.append(el('strong','',row.headsign),el('small','',indicateDate?dayLabel(row.boardDate):'Arrives '+hhmm(row.arrival)));
- times.append(el('strong','',hhmm(prediction?.time??row.departure)),el('small','',prediction?'Live estimate':'Scheduled'));
+ meta.append(el('strong','',row.headsign),el('small','',indicateDate?dayLabel(row.boardDate):'Arrives '+(row.roughArrival?'about ':'')+hhmm(row.arrival)));
+ times.append(el('strong','',hhmm(prediction?.time??row.departure)),el('small','',prediction?'Live estimate':row.roughDeparture?'Estimated':'Scheduled'));
  block.append(badge,meta,times);return block;
 }
 // Keep evidence only for the journey currently being watched, in memory.
 let motion=null;
 let watched=null,notice=null,signal=null,viewId='';
+// The bus the person says they are on, kept for this tab only.
+let aboard=null,offered=null,matched=new Map();
+try{aboard=JSON.parse(sessionStorage.getItem('r5-aboard'))}catch{}
+function setAboard(next){
+ aboard=next;
+ try{next?sessionStorage.setItem('r5-aboard',JSON.stringify(next)):sessionStorage.removeItem('r5-aboard')}catch{}
+}
+const endIndex=row=>Math.max(boardIndex(row)+1,row.trip.times.findIndex(([id],i)=>i>boardIndex(row)&&id===row.to));
+// A bus near the boarding stop, or between it and the destination, can be followed.
+function rideOffer(now){
+ let best=null;
+ for(const [row,v] of matched){
+  if(!v)continue;
+  const path=pathFor(row.trip),start=path.stopS[boardIndex(row)],end=path.stopS[endIndex(row)];
+  const t=readTrack({...row,vehicle:v},now,row.trip.times.length-1);
+  if(!t||t.off>120||t.s<start-500||t.s>end-100)continue;
+  const gap=Math.abs(t.s-start);if(!best||gap<best.gap)best={row,gap};
+ }
+ return best?.row||null;
+}
 const tripKey=r=>JSON.stringify([r.serviceDate,r.id,r.from,r.to,r.departure]);
 function observePass(row,v,position,now){
  if(!watched||watched.trip!==tripKey(row)||watched.bus!==busKey(v))return;
@@ -54,7 +74,10 @@ function renderSignal(next,now){
  const v=next?.vehicle,stamp=v&&Date.parse(v.recordedAt);
  const passed=notice&&now-notice.stamp<300000;
  let colour='#57616c',bg='#edf0f3',label='Waiting for live location';
- if(v&&now-stamp<=60000){
+ if(aboard&&v&&now-stamp<=60000){
+  const stop=data.stops[next.to],near=Math.hypot((v.lon-stop.lon)*70000,(v.lat-stop.lat)*111200)<=500;
+  colour=near?'#874500':'#14603c';bg=near?'#fff0c2':'#dcf6e7';label=near?'Your stop is close · get ready':'On the way to '+stop.name;
+ }else if(v&&now-stamp<=60000){
   const trip=tripKey(next),bus=busKey(v);
   if(watched?.trip!==trip||watched.bus!==bus||stamp>watched.last)
    watched={trip,bus,last:stamp,before:stamp,firstAfter:null};
@@ -114,10 +137,12 @@ function journeyReports(rows,now){
   if(!latest.has(key)||stamp>Date.parse(latest.get(key).recordedAt))latest.set(key,v);
  }
  feedSummary=latest.size?'No confirmed bus approaching this stop':'No recent Route 5 GPS reports';
+ matched=new Map();
  let lastPassed=-1;
  for(const v of latest.values()){
   const row=matchReport(rows,v);
   if(!row)continue;
+  matched.set(row,matched.has(row)?null:v);
   const position=positionOnTrip(data,row,v,(Date.parse(v.originAimedDepartureTime)-now)/1000);
   if(position==='after'&&row.departure>lastPassed){
    lastPassed=row.departure;
@@ -151,7 +176,14 @@ function update(){
  }).filter(r=>notice?.trip!==tripKey(r)&&(r.vehicle||r.departure>=after)).sort((a,b)=>(a.pred?.time??a.departure)-(b.pred?.time??b.departure));
  // Follow a bus we can see, even if an earlier one has no GPS. Say so below.
  let next=(!planning&&rows.find(r=>r.vehicle))||rows[0],futureDay=day;
- const unseen=next?.vehicle&&rows[0]!==next?rows[0]:null;
+ let unseen=next?.vehicle&&rows[0]!==next?rows[0]:null;
+ const ride=!planning&&aboard?today.find(r=>tripKey(r)===aboard.trip):null;
+ if(aboard&&!planning&&(!ride||now.seconds>ride.arrival+2700||aboard.done&&n-aboard.done>120000))setAboard(null);
+ else if(ride){next={...ride,boardDate:day,vehicle:matched.get(ride)||null,pred:null};unseen=null;watched=null;notice=null}
+ const riding=!planning&&!!aboard;
+ offered=planning||riding?null:rideOffer(n);
+ show('rideBtn',riding||!!offered);
+ text('rideBtn',riding?'Stop following this bus':offered?'On the '+hhmm(offered.departure)+'? Follow it to '+data.stops[offered.to].name:'');
  if(!next&&!planning&&valid){for(let i=1;i<=14;i++){let d=shiftDate(day,i);if(d.replaceAll('-','')>data.validUntil)break;let options=groupDepartures(data,from,to,d,0);if(options.length){futureDay=d;next={...options[0],boardDate:d};rows=options.map(r=>({...r,boardDate:d}));break}}}
  const live=!!next?.pred;
  const hero=$('countdown').closest('.hero');
@@ -160,7 +192,8 @@ function update(){
  const tracked=planning?null:next?.vehicle;
  motion=trackMotion(motion,tracked?tripKey(next)+'/'+busKey(tracked):'',tracked,+n);
  if(!planning)renderSignal(next,n);
- const track=planning?null:readTrack(next,n);
+ const track=planning?null:readTrack(next,n,riding?endIndex(next):undefined);
+ if(riding&&track&&track.metres<40&&!aboard.done)setAboard({...aboard,done:+n});
  hero.querySelector('.eyebrow').textContent=live?'ESTIMATE AT YOUR STOP':'TIMETABLE ONLY';
  $('countdown').style.fontSize=live?'':'32px';
  $('countdown').style.letterSpacing=live?'':'normal';
@@ -169,7 +202,7 @@ function update(){
   const eta=next.pred?.time??next.departure;
   const countdown=live&&!planning&&futureDay===day?Math.max(0,Math.ceil((next.pred.expected-Number(n))/60000)):null;
   text('countdown',countdown===null?hhmm(eta):countdown===0?'Estimated now':countdown+' min');
-  text('arrivalLabel',(futureDay!==day?dayLabel(futureDay)+' · ':'')+(live?'Estimated at '+hhmm(eta):planning?'Scheduled departure':track?.late?'Scheduled · GPS suggests around '+hhmm(track.late.arrival):next.vehicle?'Scheduled time · live arrival unknown':'Scheduled time · arrival unconfirmed'));
+  text('arrivalLabel',(futureDay!==day?dayLabel(futureDay)+' · ':'')+(live?'Estimated at '+hhmm(eta):planning?(next.roughDeparture?'Estimated departure · the timetable gives no exact time here':'Scheduled departure'):track?.late?'Scheduled · GPS suggests around '+hhmm(track.late.arrival):next.vehicle?'Scheduled time · live arrival unknown':'Scheduled time · arrival unconfirmed'));
   text('departureMeta',heading(next)?'Board on the '+heading(next)+' side':'');
   text('destinationMeta',next.headsign);
  }else{
@@ -184,7 +217,7 @@ function update(){
 
  renderNotice(from,to,day,valid,futureDay);
  const side=next||today[0]?heading(next||today[0]):'';
- text('pickWhen',[planning?dayLabel(date)+' from '+time:'',side?(planning?side:'Board on the '+side+' side'):''].filter(Boolean).join(' · '));
+ text('pickWhen',riding?'On the '+hhmm(next.departure)+' bus':[planning?dayLabel(date)+' from '+time:'',side?(planning?side:'Board on the '+side+' side'):''].filter(Boolean).join(' · '));
  renderSaved();
 }
 const busKey=v=>String(v.vehicleId||v.journey||v.journeyCode||'');
@@ -209,9 +242,9 @@ function renderNotice(from,to,day,valid,futureDay){
 }
 const boardIndex=row=>Math.max(0,row.trip.times.findIndex(([id])=>id===row.from));
 // Place the newest real report on this trip's road.
-function readTrack(row,now){
+function readTrack(row,now,target=row&&boardIndex(row)){
  const v=row?.vehicle;if(!v)return null;
- const path=pathFor(row.trip),board=boardIndex(row),at=londonParts(new Date(v.recordedAt));
+ const path=pathFor(row.trip),board=target,at=londonParts(new Date(v.recordedAt));
  const seconds=at.seconds+(at.date===row.serviceDate?0:86400);
  const hit=project(path,v.lat,v.lon,{max:path.stopS[board],expected:scheduledDistance(path,row.trip,seconds)});
  if(!hit)return null;
@@ -223,35 +256,36 @@ function renderTracker(row,track,now,unseen,ended){
  drawMap(row,track);
  show('trackSheet',!!row);
  if(!row){show('routeMap',true);show('trackMap',false);return}
- const path=pathFor(row.trip),board=boardIndex(row),stops=row.trip.times.map(([id])=>data.stops[id]);
- const end=Math.max(board+1,row.trip.times.findIndex(([id],i)=>i>board&&id===row.to));
- const due=(row.boardDate&&row.boardDate!==londonParts(now).date?dayLabel(row.boardDate)+' ':'')+hhmm(row.departure);
+ const riding=!!aboard,path=pathFor(row.trip),board=riding?endIndex(row):boardIndex(row),stops=row.trip.times.map(([id])=>data.stops[id]);
+ const end=endIndex(row),rough=riding?row.roughArrival:row.roughDeparture;
+ const due=(row.boardDate&&row.boardDate!==londonParts(now).date?dayLabel(row.boardDate)+' ':'')+hhmm(riding?row.arrival:row.departure);
+ const dueWord=rough?'Estimated ':riding?'Due ':'Timetabled ';
  show('trackNotice',!!unseen);
  if(unseen)text('trackNotice','Showing the '+hhmm(row.departure)+'. The '+hhmm(unseen.departure)+' is due first but has no GPS yet.');
  if(track){
-  text('trackAway',board===0||track.metres<40?'At your stop':track.count===1?'Your stop is next':track.count+' stops away');
-  text('trackDue','Timetabled '+due);
+  text('trackAway',board===0||track.metres<40?(riding?'You have arrived':'At your stop'):track.count===1?(riding?'Get off next':'Your stop is next'):track.count+(riding?' stops to go':' stops away'));
+  text('trackDue',dueWord+due);
   text('trackLate',row.pred?'Expected '+hhmm(row.pred.time):track.late?track.late.label:'');
   text('trackEta',track.late&&Math.abs(track.late.minutes)>=2?'Likely around '+hhmm(track.late.arrival):'');
   text('trackAge','GPS '+Math.max(0,Math.floor((now-track.time)/1000))+' seconds old');
   text('trackDistance',board===0?'':distanceLabel(track.metres,looseBetween(path,track.s,path.stopS[board])));
  }else{
-  text('trackAway',ended||'No live bus yet');text('trackDue',(ended?'Next ':'Timetabled ')+due);text('trackLate','');text('trackEta','');
+  text('trackAway',riding?'Waiting for GPS':ended||'No live bus yet');text('trackDue',(ended&&!riding?'Next ':dueWord)+due);text('trackLate','');text('trackEta','');
   text('trackAge',ended?'':liveState==='No current reports'?feedSummary:liveState);text('trackDistance','');
  }
  $('trackAge').classList.toggle('on',!!track&&now-track.time<=60000);
  tracker??=createTracker({onMapFailed:()=>show('routeMap',true)});
  show('trackMap',!tracker.failed);show('routeMap',tracker.failed);
  const mode=document.documentElement.dataset.theme;
- tracker.render({key:tripKey(row),path,board,end,names:stops.map(s=>s.name),stops:stops.map(s=>[s.lon,s.lat]),
-  times:row.trip.times.map(t=>hhmm(t[1])),dark:mode?mode==='dark':matchMedia('(prefers-color-scheme: dark)').matches,fix:track});
+ tracker.render({key:tripKey(row)+(riding?'/aboard':''),aboard:riding,path,board,end,names:stops.map(s=>s.name),stops:stops.map(s=>[s.lon,s.lat]),
+  times:row.trip.times.map(t=>(t[5]?'~':'')+hhmm(t[1])),dark:mode?mode==='dark':matchMedia('(prefers-color-scheme: dark)').matches,fix:track});
 }
 // Backup diagram for when the satnav map cannot load.
 function drawMap(row,track){
  const svg=$('routeMap');svg.replaceChildren();
  if(!row)return;
  const ns='http://www.w3.org/2000/svg',make=(tag,attrs)=>{const o=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))o.setAttribute(k,String(v));svg.append(o);return o};
- const path=pathFor(row.trip),board=boardIndex(row),end=Math.max(board+1,row.trip.times.findIndex(([id],i)=>i>board&&id===row.to));
+ const path=pathFor(row.trip),end=endIndex(row),board=aboard?end:boardIndex(row);
  const here=track?track.s:path.stopS[board],stop=path.stopS[board];
  const before=slice(path,here,stop),after=slice(path,stop,path.stopS[end]),shown=track?[[track.lat,track.lon],...before,pointAt(path,stop)]:after;
  const lats=shown.map(p=>p[0]),lons=shown.map(p=>p[1]),mid=a=>(Math.min(...a)+Math.max(...a))/2,span=a=>Math.max(...a)-Math.min(...a);
@@ -260,7 +294,7 @@ function drawMap(row,track){
  for(const [points,colour] of [[after,'#8db7f5'],[before,'#1763e6']])if(points.length>1)make('polyline',{points:points.map(p=>xy(p).join(',')).join(' '),stroke:colour,'stroke-width':6,'stroke-linejoin':'round','stroke-linecap':'round',fill:'none'});
  const [sx,sy]=xy(pointAt(path,stop));
  make('circle',{cx:sx,cy:sy,r:10,fill:'#f1a62b',stroke:'#7a4a05','stroke-width':3});
- make('text',{x:sx>200?sx-16:sx+16,y:sy+5,'text-anchor':sx>200?'end':'start',fill:'currentColor','font-size':14,'font-weight':700}).textContent='Your stop';
+ make('text',{x:sx>200?sx-16:sx+16,y:sy+5,'text-anchor':sx>200?'end':'start',fill:'currentColor','font-size':14,'font-weight':700}).textContent=aboard?'Get off':'Your stop';
  if(track){const [x,y]=xy([track.lat,track.lon]);make('rect',{x:x-15,y:y-15,width:30,height:30,rx:9,fill:'#174b3e',stroke:'#fff','stroke-width':2});make('text',{x,y:y+6,'text-anchor':'middle',fill:'#fff','font-size':17,'font-weight':800}).textContent='5'}
 }
 let finders=null,index=null;
@@ -285,6 +319,7 @@ function direction(b){reverse=b;full=false;update()}
 $('outBtn').onclick=()=>direction(false);$('backBtn').onclick=()=>direction(true);$('swapBtn').onclick=()=>direction(!reverse);
 $('nowBtn').onclick=()=>{planning=false;full=false;update()};$('planBtn').onclick=()=>{planning=true;full=false;update()};
 $('dateInput').onchange=e=>{date=e.target.value||londonParts().date;update()};$('timeInput').onchange=e=>{time=e.target.value||'00:00';update()};$('dateInput').value=date;$('timeInput').value=time;
+$('rideBtn').onclick=()=>{setAboard(aboard?null:offered?{trip:tripKey(offered)}:null);motion=null;update();$('tracker').scrollIntoView({block:'start',behavior:'smooth'})};
 $('allBtn').onclick=()=>{full=!full;update()};$('refreshBtn').onclick=()=>{loadLive();update()};
 $('settingsBtn').onclick=()=>{$('themeSelect').value=settings.theme||'system';$('backendInput').value=settings.backend||'';$('settings').showModal()};
 $('themeSelect').onchange=e=>{settings.theme=e.target.value;save();theme();update()};$('editJourneys').onclick=()=>{$('settings').close();fillSetup()};
@@ -293,6 +328,7 @@ $('backendClear').onclick=()=>{++epoch;settings.backend='';save();$('backendInpu
 async function loadLive(){if(!settings.backend){vehicles=[];liveState='Not connected';update();return}if(document.hidden||!data)return;const request=++epoch;try{
  const r=await fetch(settings.backend+'/vehicles',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error();const j=await r.json();if(request!==epoch)return;if(!Array.isArray(j.vehicles))throw Error();vehicles=mergeReports(vehicles,j.vehicles.filter(v=>v&&typeof v==='object'),Date.now());liveState='No current reports';}catch{if(request!==epoch)return;vehicles=mergeReports(vehicles,[],Date.now());liveState='Live feed unavailable'}update()}
 async function start(){try{const r=await fetch('data.json',{cache:'no-cache'});if(!r.ok)throw Error();data=separateNamesakes(await r.json());try{const q=await fetch('road.json',{cache:'no-cache'});if(q.ok)road=await q.json()}catch{}
+estimateTimes(data,road);
 text('feedInfo','Timetable version '+data.feedVersion.slice(0,8)+' · valid to '+data.validUntil.replace(/(\d{4})(\d{2})(\d{2})/,'$3/$2/$1'));const groups=stopGroups(data);
  if(!settings.home||!groups[settings.home]||!settings.destinations?.length||settings.destinations.some(d=>!groups[d]))fillSetup();else{destIdx=Math.min(settings.lastDest||0,settings.destinations.length-1);show('app',true);update()}
  await loadLive();setInterval(()=>{if(!document.hidden)update()},15000);setInterval(loadLive,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadLive();update()}});

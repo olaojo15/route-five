@@ -1,10 +1,11 @@
 // The satnav view and the sliding stop list. Positions come from real reports;
 // movement is a replay of the road between the last two of them.
-import {looseBetween,pointAt,bearingAt,slice,aim,shownAt,settled} from './road.js?v=50';
+import {looseBetween,pointAt,bearingAt,slice,aim,shownAt,settled} from './road.js?v=56';
 const STYLE={light:'https://tiles.openfreemap.org/styles/liberty',dark:'https://tiles.openfreemap.org/styles/fiord'};
 const ROW=44,$=id=>document.getElementById(id);
 const el=(tag,cls,s)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(s!=null)e.textContent=s;return e};
 const still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tag=(s,i)=>i===s.end&&(s.aboard||s.end!==s.board)?'Get off · ':i===s.board?'Your stop · ':'';
 const line=(points,part)=>({type:'Feature',properties:{part},geometry:{type:'LineString',coordinates:points.map(([a,b])=>[b,a])}});
 
 // A small bus drawn in the map's own 3D scene, so it never lags the road.
@@ -104,7 +105,7 @@ export function createTracker({onMapFailed}){
   const parts=[[slice(path,p?here-700:stop,here),'gone'],[p?slice(path,here,stop):[], 'ahead'],[slice(path,stop,last),'ride']];
   if(!p)parts[0]=[slice(path,0,stop),'gone'];
   map.getSource('r5-road')?.setData({type:'FeatureCollection',features:parts.filter(([x])=>x.length>1).map(([x,k])=>line(x,k))});
-  if(force)map.getSource('r5-stops')?.setData({type:'FeatureCollection',features:names.slice(0,end+1).map((name,i)=>({type:'Feature',properties:{name:i===board?'Your stop · '+name:i===end?'Get off · '+name:name,mine:i===board||i===end},geometry:{type:'Point',coordinates:state.stops[i]}}))});
+  if(force)map.getSource('r5-stops')?.setData({type:'FeatureCollection',features:names.slice(0,end+1).map((name,i)=>({type:'Feature',properties:{name:tag(state,i)+name,mine:i===board||i===end},geometry:{type:'Point',coordinates:state.stops[i]}}))});
  }
  function camera(){
   if(!ready||!state)return;
@@ -135,8 +136,8 @@ export function createTracker({onMapFailed}){
    listKey=key;
    list.replaceChildren(el('div','ln gone'),el('div','ln'),...names.slice(0,end+1).map((name,i)=>{
     const li=el('li',i===board?'mine':i===end?'off':'');li.style.top=i*ROW+'px';
-    li.append(el('span','',(i===board?'Your stop · ':i===end?'Get off · ':'')+name),el('time','',times[i]));return li}),el('div','listBus','5'));
-   pinned.replaceChildren(el('span','','Your stop · '+names[board]),el('time','',times[board]));
+    li.append(el('span','',tag(state,i)+name),el('time','',times[i]));return li}),el('div','listBus','5'));
+   pinned.replaceChildren(el('span','',tag(state,board)+names[board]),el('time','',times[board]));
    getOff.replaceChildren(el('span','','Get off · '+names[end]),el('time','',times[end]));
   }
   win.style.height=Math.min(176,(end+1)*ROW)+'px';
@@ -156,7 +157,7 @@ export function createTracker({onMapFailed}){
   const total=(end+1)*ROW,want=p?y-ROW:(board+1)*ROW-h,top=Math.max(0,Math.min(total-h,want));
   list.style.transform='translateY('+(ROW/2-top)+'px)';
   pinned.hidden=board*ROW-top+ROW/2<=h-4;
-  getOff.hidden=end*ROW-top+ROW/2<=h-4;
+  getOff.hidden=end===board||end*ROW-top+ROW/2<=h-4;
  }
  function tick(){
   cancelAnimationFrame(frame);

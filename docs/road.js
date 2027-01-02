@@ -24,6 +24,23 @@ export function buildPath(data,road,trip){
  });
  return {pts,cum,stopS,length:cum.at(-1)||0,loose};
 }
+// Some published trips give a long run of stops one identical time. Only the
+// first stop of such a run is a real timing point, so spread the others by road
+// distance up to the next one. Estimates round down and are marked in slot 5.
+export function estimateTimes(data,road){
+ for(const trip of data.trips){
+  const t=trip.times,{stopS}=buildPath(data,road,trip);
+  for(let i=0;i<t.length;){
+   let j=i+1;while(j<t.length&&t[j][1]===t[i][1])j++;
+   if(j<t.length&&stopS[j-1]-stopS[i]>1000)for(let k=i+1;k<j;k++){
+    const s=t[i][1]+(t[j][2]-t[i][1])*(stopS[k]-stopS[i])/(stopS[j]-stopS[i]);
+    t[k][1]=t[k][2]=Math.floor((s+.01)/60)*60;t[k][5]=1;
+   }
+   i=j;
+  }
+ }
+ return data;
+}
 // Is any stretch between two points drawn straight for want of a road shape?
 export const looseBetween=(path,a,b=a)=>path.loose.some((x,i)=>x&&path.stopS[i]<=b&&path.stopS[i+1]>=a);
 export function pointAt(path,s){

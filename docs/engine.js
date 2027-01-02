@@ -22,7 +22,7 @@ export function departures(data,from,to,date,after=0,all=false){
     const b=trip.times.slice(i+1).find(t=>t[0]===to&&t[4]!==1);if(!b)continue;
     const departure=a[1]+rel*86400,arrival=b[2]+rel*86400;
     if(departure<0||departure>=86400||(!all&&departure<after))continue;
-    result.push({id:trip.id,journey:trip.journey,serviceDate:sd,trip,direction:trip.direction,headsign:trip.headsign,from,to,departure,arrival});
+    result.push({id:trip.id,journey:trip.journey,serviceDate:sd,trip,direction:trip.direction,headsign:trip.headsign,from,to,departure,arrival,roughDeparture:!!a[5],roughArrival:!!b[5]});
    }
   }
  }
