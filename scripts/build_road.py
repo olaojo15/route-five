@@ -71,5 +71,8 @@ if __name__=='__main__':
     data=json.load(open('docs/data.json'));patterns=sorted({tuple(x[0] for x in t['times']) for t in data['trips']});results=[]
     for ids in patterns:results.append((ids,fetch([data['stops'][i] for i in ids])));time.sleep(2)
     legs,skipped=build(data,results)
+    # Bus-only streets in Maidstone, traced by hand from OpenStreetMap's bus access rules.
+    for key,line in json.load(open('scripts/bus_only_legs.json')).items():
+        if skipped.pop(key,None):legs[key]=line
     json.dump({'source':'OSRM, (c) OpenStreetMap contributors (ODbL)','legs':legs},open('docs/road.json','w'),separators=(',',':'),sort_keys=True)
     print(len(legs),'legs saved; drawn straight:',', '.join(skipped.values()) or 'none')
