@@ -53,7 +53,8 @@ function busLayer(pose){
 
 export function createTracker({onMapFailed}){
  let map=null,ready=false,failed=false,theme='',state=null,replay=null,shift=null,mode='follow',frame=0,view='',pin=null,listKey='',painted=0;
- const list=$('stopList'),win=$('stopWindow'),pinned=$('pinnedStop');
+ const list=$('stopList'),win=$('stopWindow'),pinned=$('pinnedStop'),getOff=el('div');
+ getOff.id='getOff';pinned.after(getOff);
  // Where the bus is drawn now, or null without a real report.
  function pose(){
   if(!state?.fix||!replay)return null;
@@ -103,7 +104,7 @@ export function createTracker({onMapFailed}){
   const parts=[[slice(path,p?here-700:stop,here),'gone'],[p?slice(path,here,stop):[], 'ahead'],[slice(path,stop,last),'ride']];
   if(!p)parts[0]=[slice(path,0,stop),'gone'];
   map.getSource('r5-road')?.setData({type:'FeatureCollection',features:parts.filter(([x])=>x.length>1).map(([x,k])=>line(x,k))});
-  if(force)map.getSource('r5-stops')?.setData({type:'FeatureCollection',features:names.slice(0,end+1).map((name,i)=>({type:'Feature',properties:{name:i===board?'Your stop · '+name:name,mine:i===board},geometry:{type:'Point',coordinates:state.stops[i]}}))});
+  if(force)map.getSource('r5-stops')?.setData({type:'FeatureCollection',features:names.slice(0,end+1).map((name,i)=>({type:'Feature',properties:{name:i===board?'Your stop · '+name:i===end?'Get off · '+name:name,mine:i===board||i===end},geometry:{type:'Point',coordinates:state.stops[i]}}))});
  }
  function camera(){
   if(!ready||!state)return;
@@ -113,7 +114,7 @@ export function createTracker({onMapFailed}){
    map.jumpTo({center:[p.lon,p.lat],zoom:16.8,pitch:62,bearing:lead,padding:{top:Math.round(box*.32),bottom:0,left:0,right:0}});
   }else if(mode!=='free'){
    const key=state.key+mode+(p?Math.round(p.s/300):'');if(view===key)return;view=key;
-   const {path,board,end}=state,from=p?p.s:path.stopS[board],pts=slice(path,from,p?path.stopS[board]:path.stopS[end]);
+   const {path,board,end}=state,from=p?p.s:path.stopS[board],pts=slice(path,from,path.stopS[end]);
    const b=new maplibregl.LngLatBounds();for(const [a,o] of pts.length?pts:[pointAt(path,from)])b.extend([o,a]);if(p)b.extend([p.lon,p.lat]);
    map.setPadding({top:0,bottom:0,left:0,right:0});
    map.fitBounds(b,{padding:{top:115,bottom:45,left:60,right:60},maxZoom:16,pitch:0,bearing:0,animate:false});
@@ -129,19 +130,20 @@ export function createTracker({onMapFailed}){
   $('overview').hidden=mode==='route'||(!live&&mode!=='free');
  }
  function stops(){
-  const {board,names,times,key}=state;
+  const {board,end,names,times,key}=state;
   if(listKey!==key){
    listKey=key;
-   list.replaceChildren(el('div','ln gone'),el('div','ln'),...names.slice(0,board+1).map((name,i)=>{
-    const li=el('li',i===board?'mine':'');li.style.top=i*ROW+'px';
-    li.append(el('span','',(i===board?'Your stop · ':'')+name),el('time','',times[i]));return li}),el('div','listBus','5'));
+   list.replaceChildren(el('div','ln gone'),el('div','ln'),...names.slice(0,end+1).map((name,i)=>{
+    const li=el('li',i===board?'mine':i===end?'off':'');li.style.top=i*ROW+'px';
+    li.append(el('span','',(i===board?'Your stop · ':i===end?'Get off · ':'')+name),el('time','',times[i]));return li}),el('div','listBus','5'));
    pinned.replaceChildren(el('span','','Your stop · '+names[board]),el('time','',times[board]));
+   getOff.replaceChildren(el('span','','Get off · '+names[end]),el('time','',times[end]));
   }
-  win.style.height=Math.min(176,(board+1)*ROW)+'px';
+  win.style.height=Math.min(176,(end+1)*ROW)+'px';
   slide();
  }
  function slide(){
-  const p=pose(),{path,board}=state,bus=list.querySelector('.listBus'),[a,b]=list.querySelectorAll('.ln'),h=win.clientHeight;
+  const p=pose(),{path,board,end}=state,bus=list.querySelector('.listBus'),[a,b]=list.querySelectorAll('.ln'),h=win.clientHeight;
   bus.hidden=!p;
   let y=0;
   if(p&&board>0){
@@ -149,11 +151,12 @@ export function createTracker({onMapFailed}){
    const lo=path.stopS[Math.max(0,i-1)],hi=path.stopS[i];
    y=(Math.max(0,i-1)+(hi>lo?Math.min(1,(p.s-lo)/(hi-lo)):1))*ROW;
   }
-  bus.style.top=y+'px';a.style.height=y+'px';b.style.top=y+'px';b.style.height=board*ROW-y+'px';
+  bus.style.top=y+'px';a.style.height=y+'px';b.style.top=y+'px';b.style.height=end*ROW-y+'px';
   list.querySelectorAll('li').forEach((li,i)=>li.classList.toggle('gone',!!p&&i*ROW<y-1&&i<board));
-  const total=(board+1)*ROW,want=p?y-ROW:total-h,top=Math.max(0,Math.min(total-h,want));
+  const total=(end+1)*ROW,want=p?y-ROW:(board+1)*ROW-h,top=Math.max(0,Math.min(total-h,want));
   list.style.transform='translateY('+(ROW/2-top)+'px)';
   pinned.hidden=board*ROW-top+ROW/2<=h-4;
+  getOff.hidden=end*ROW-top+ROW/2<=h-4;
  }
  function tick(){
   cancelAnimationFrame(frame);
