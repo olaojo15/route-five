@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
 import {groupDepartures,stopGroups,separateNamesakes} from '../docs/engine.js';
 import {mergeReports,positionOnTrip} from '../docs/live.js';
-import {buildPath,pointAt,bearingAt,project,lateness,stopsAway,aim,shownAt,scheduledDistance,slice} from '../docs/road.js';
+import {buildPath,pointAt,bearingAt,project,lateness,stopsAway,aim,shownAt,scheduledDistance,slice,estimateTimes} from '../docs/road.js';
 const load=()=>JSON.parse(fs.readFileSync(new URL('../docs/data.json',import.meta.url)));
 const road=JSON.parse(fs.readFileSync(new URL('../docs/road.json',import.meta.url)));
 const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111200,(a.lon-b.lon)*70000);
@@ -74,6 +74,7 @@ test('replay moves forward between real reports and never beyond the newest',()=
 test('published road shapes cover the route and stay close to their stops',()=>{
  const real=buildPath(d,road,trip);
  assert.ok(real.loose.filter(Boolean).length<=6,'too many legs without a road shape');
+ for(const key of ['2400A000840A>2400A000690A','2400A000690A>2400A050620A','2400A050620A>2400A000860A'])assert.ok(road.legs[key]?.length>2,'no town centre road shape '+key);
  assert.ok(real.length/path.length<1.25);
  for(const [key,line] of Object.entries(road.legs)){
   const [a,b]=key.split('>').map(id=>d.stops[id]);
@@ -99,4 +100,14 @@ test('landmarks and villages lead to the right stop',()=>{
 test('every landmark names a stop on the route',()=>{
  const found=index.reduce((n,s)=>n+s.marks.filter(m=>m.first).length,0);
  assert.equal(found,12);
+});
+test('runs of identical times are spread out, rounded down and marked',()=>{
+ const stops=Object.fromEntries([0,1,2,3].map(i=>['s'+i,{lat:51+i*.01,lon:.5}]));
+ const make=(...m)=>({stops,trips:[{times:m.map((x,i)=>['s'+i,x*60,x*60,0,0])}]});
+ const out=estimateTimes(make(10,10,10,19),null).trips[0].times;
+ assert.deepEqual(out.map(t=>t[1]/60),[10,13,16,19]);
+ assert.deepEqual(out.map(t=>!!t[5]),[false,true,true,false]);
+ const fine=estimateTimes(make(10,12,14,16),null).trips[0].times;
+ assert.ok(fine.every(t=>!t[5]));
+ for(const t of estimateTimes(load(),road).trips)assert.ok(t.times.every((x,i)=>!i||x[1]>=t.times[i-1][1]),t.id);
 });
